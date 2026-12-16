@@ -1,0 +1,20 @@
+{
+  "name": "esqui",
+  "version": "1.0.0",
+  "description": "Esquí con inclinación del cuerpo: juego de navegador controlado con la cámara (MediaPipe Pose + Three.js), para red local sin internet.",
+  "type": "module",
+  "main": "server/server.js",
+  "scripts": {
+    "build": "node tools/vendor.mjs && esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --minify",
+    "dev": "esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --watch",
+    "start": "node server/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.170.0"
+  },
+  "engines": { "node": ">=18" }
+}

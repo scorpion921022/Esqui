@@ -1,0 +1,13 @@
+# Blueprint de Render (https://render.com): Web Service de Node que sirve el juego.
+# Render da HTTPS automáticamente, que es lo que exige el navegador para usar la cámara.
+services:
+  - type: web
+    name: esqui
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

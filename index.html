@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#4f8fe0">
+<title>Esquí — inclina el cuerpo</title>
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="menu">
+<canvas id="scene"></canvas>
+
+<!-- Marcador durante la bajada -->
+<div id="hud" hidden>
+  <div class="hud-top">
+    <div class="stat big"><b id="hScore">0</b><small>puntos</small></div>
+    <div class="stat"><b id="hDist">0</b><small>metros</small></div>
+    <div class="stat coin"><b id="hCoins">0</b><small>monedas</small></div>
+    <div class="stat"><b id="hSpeed">0</b><small>km/h</small></div>
+    <div class="lives" id="hLives" aria-label="Vidas"></div>
+  </div>
+  <div id="combo" class="combo"></div>
+  <div id="toast" class="toast"></div>
+  <div class="hud-bottom">
+    <div class="lean">
+      <div class="lean-track"><i class="mid"></i><div id="leanDot" class="dot"></div></div>
+      <div class="lean-labels"><span>◀ izquierda</span><span id="tuckLbl" class="tuck">AGACHADO</span><span>derecha ▶</span></div>
+    </div>
+  </div>
+  <button id="btnPause" class="icon-btn" aria-label="Pausa">❚❚</button>
+  <div id="pip" class="pip" hidden title="Ocultar cámara (C)"><div class="cam"></div><canvas></canvas></div>
+</div>
+
+<section id="countdown" class="count" hidden></section>
+
+<!-- Menú -->
+<section id="menu" class="screen">
+  <div class="panel">
+    <h1>Esquí <span>inclina el cuerpo</span></h1>
+    <p class="lead">Baja la montaña moviéndote delante de la cámara: <b>inclínate</b> para girar, <b>agáchate</b> para ir más rápido y <b>salta</b> para pasar troncos y rocas.</p>
+    <label class="name">Tu nombre <input id="name" maxlength="16" placeholder="Esquiador" autocomplete="nickname"></label>
+    <button id="btnCam" class="btn primary">📷 Jugar con la cámara</button>
+    <p id="camWarn" class="warn" hidden></p>
+    <button id="btnKeys" class="btn">⌨️ Jugar con teclado o pantalla táctil</button>
+    <div class="row">
+      <button id="btnHelp" class="btn small">Cómo se juega</button>
+      <button id="btnTop" class="btn small">Récords</button>
+      <button id="btnMute" class="btn small"></button>
+    </div>
+    <p class="best">Tu mejor marca en este dispositivo: <b id="best">0</b></p>
+  </div>
+</section>
+
+<!-- Calibración de la cámara -->
+<section id="calib" class="screen" hidden>
+  <div class="calib-wrap">
+    <div class="cam-box">
+      <div class="cam"></div>
+      <canvas id="calibCanvas"></canvas>
+      <div id="calibMsg" class="calib-msg">Preparando la cámara…</div>
+    </div>
+    <div class="panel side">
+      <h2>Calibración</h2>
+      <ol class="steps">
+        <li>Apoya el dispositivo a la altura del pecho y aléjate unos <b>2 metros</b>.</li>
+        <li>Que se vean tus <b>hombros y caderas</b>, con buena luz.</li>
+        <li>Quédate <b>quieto y derecho</b> un momento.</li>
+      </ol>
+      <div class="progress"><div id="calibBar"></div></div>
+      <div id="tests" class="tests" hidden>
+        <p>Prueba los movimientos:</p>
+        <ul>
+          <li data-t="left">Inclínate a la izquierda</li>
+          <li data-t="right">Inclínate a la derecha</li>
+          <li data-t="tuck">Agáchate</li>
+          <li data-t="jump">Salta</li>
+        </ul>
+        <div class="lean mini"><div class="lean-track"><i class="mid"></i><div id="calibDot" class="dot"></div></div></div>
+      </div>
+      <label class="sens">Sensibilidad <input id="sens" type="range" min="0.7" max="2.2" step="0.1"></label>
+      <div class="row">
+        <button id="btnGo" class="btn primary" disabled>¡A esquiar!</button>
+        <button id="btnRecal" class="btn small">Recalibrar</button>
+        <button id="btnBack" class="btn small">Volver</button>
+      </div>
+      <p id="camInfo" class="info"></p>
+    </div>
+  </div>
+</section>
+
+<section id="pause" class="screen" hidden>
+  <div class="panel">
+    <h2 id="pauseTitle">Pausa</h2>
+    <p id="pauseMsg"></p>
+    <div class="row">
+      <button id="btnResume" class="btn primary">Continuar</button>
+      <button id="btnRecal2" class="btn small">Recalibrar</button>
+      <button id="btnQuit" class="btn small">Salir</button>
+    </div>
+  </div>
+</section>
+
+<section id="over" class="screen" hidden>
+  <div class="panel">
+    <h2>¡Fin de la bajada!</h2>
+    <div id="newBest" class="new-best" hidden>¡Nuevo récord personal!</div>
+    <div class="final">
+      <div><b id="fScore"></b><small>puntos</small></div>
+      <div><b id="fDist"></b><small>metros</small></div>
+      <div><b id="fCoins"></b><small>monedas</small></div>
+      <div><b id="fGates"></b><small>puertas</small></div>
+      <div><b id="fSpeed"></b><small>km/h máx.</small></div>
+    </div>
+    <h3>Mejores marcas</h3>
+    <ol id="topList" class="top"></ol>
+    <div class="row">
+      <button id="btnAgain" class="btn primary">Otra vez</button>
+      <button id="btnMenu" class="btn small">Menú</button>
+    </div>
+  </div>
+</section>
+
+<section id="topScreen" class="screen" hidden>
+  <div class="panel">
+    <h2>Récords</h2>
+    <ol id="topList2" class="top"></ol>
+    <div class="row"><button id="btnTopBack" class="btn small">Volver</button></div>
+  </div>
+</section>
+
+<section id="help" class="screen" hidden>
+  <div class="panel wide">
+    <h2>Cómo se juega</h2>
+    <table class="moves">
+      <tr><th>Con el cuerpo</th><th>Teclado</th><th>Táctil</th><th>Efecto</th></tr>
+      <tr><td>Inclinarte a un lado (o dar un paso)</td><td>← → / A D</td><td>Arrastra a los lados</td><td>Girar</td></tr>
+      <tr><td>Agacharte</td><td>↓ / S</td><td>Dos dedos</td><td>Más velocidad</td></tr>
+      <tr><td>Saltar</td><td>Espacio / ↑ / W</td><td>Desliza hacia arriba</td><td>Saltar troncos y rocas</td></tr>
+    </table>
+    <ul class="tips">
+      <li>Esquiva <b>árboles</b> y <b>muñecos de nieve</b>; <b>rocas</b> y <b>troncos</b> se pueden saltar.</li>
+      <li>Pasa entre las <b>banderas</b> de las puertas: cada puerta seguida sube la racha (×2, ×3…).</li>
+      <li>Las <b>rampas</b> te lanzan por los aires: recoge las monedas altas.</li>
+      <li>Tienes 3 vidas. Si sales del encuadre de la cámara, el juego se pausa solo.</li>
+      <li>La cámara y el reconocimiento funcionan en tu dispositivo: el vídeo no se envía a ningún sitio.</li>
+      <li>P o Esc: pausa. C: mostrar u ocultar la cámara.</li>
+    </ul>
+    <div class="row"><button id="btnHelpBack" class="btn small">Volver</button></div>
+  </div>
+</section>
+
+<script src="dist/game.js"></script>
+</body>
+</html>
