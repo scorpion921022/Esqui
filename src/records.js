@@ -48,3 +48,27 @@ export function fmtTime(t) {
   const m = Math.floor(t / 60), s = t - m * 60;
   return `${m}:${s.toFixed(2).padStart(5, '0')}`;
 }
+
+// ---- fantasma: la mejor bajada de cada pista en este dispositivo
+export function loadGhost(track) {
+  try { return JSON.parse(localStorage.getItem('esqui.ghost.' + track)) || null; } catch { return null; }
+}
+export function saveGhost(track, g) {
+  try { localStorage.setItem('esqui.ghost.' + track, JSON.stringify(g)); } catch { /* sin espacio: no pasa nada */ }
+}
+
+// ---- monedero y vestuario
+export const wallet = {
+  get coins() { return Number(localStorage.getItem('esqui.wallet') || 0); },
+  add(n) { localStorage.setItem('esqui.wallet', String(this.coins + Math.max(0, n | 0))); },
+  spend(n) { if (this.coins < n) return false; localStorage.setItem('esqui.wallet', String(this.coins - n)); return true; },
+};
+export function ownedSkins() {
+  try { return new Set(JSON.parse(localStorage.getItem('esqui.owned')) || ['turquesa', 'morado']); } catch { return new Set(['turquesa', 'morado']); }
+}
+export function addOwned(id) { const s = ownedSkins(); s.add(id); localStorage.setItem('esqui.owned', JSON.stringify([...s])); }
+export function chosenSkins() {
+  try { const a = JSON.parse(localStorage.getItem('esqui.skins')); if (Array.isArray(a) && a.length === 2) return a; } catch { /* nada */ }
+  return [0, 1];
+}
+export function saveChosen(a) { localStorage.setItem('esqui.skins', JSON.stringify(a)); }

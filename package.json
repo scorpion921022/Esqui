@@ -5,7 +5,7 @@
   "type": "module",
   "main": "server/server.js",
   "scripts": {
-    "build": "node tools/vendor.mjs && esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --minify && esbuild src/pose-worker.js --bundle --format=iife --outfile=dist/pose-worker.js --minify",
+    "build": "node tools/vendor.mjs && esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --minify && esbuild src/pose-worker.js --bundle --format=iife --outfile=dist/pose-worker.js --minify && node tools/sw.mjs",
     "dev": "esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --watch",
     "start": "node server/server.js",
     "test": "node --test test/*.test.js"

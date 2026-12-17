@@ -21,6 +21,10 @@ export class PoseTracker {
     this.landmarks = null;
     this.people = [];
     this.numPoses = 1;
+    this.model = 'lite';          // 'lite' (rápido) o 'full' (preciso)
+    this.loadedModel = null;
+    this.dark = false;
+    this._lightT = 0;
     this.lastVideoTime = -1;
     this.lastRun = 0;
     this.interval = 1000 / 24;   // detecciones por segundo: se ajusta según lo rápido que vaya
@@ -48,7 +52,9 @@ export class PoseTracker {
     this.video.srcObject = this.stream;
     await this.video.play();
 
+    if (this.loadedModel && this.loadedModel !== this.model) this.unload();
     if (!this.landmarker && !this.worker) {
+      this.loadedModel = this.model;
       onStatus('Cargando el detector de movimiento (solo tarda la primera vez)…');
       const base = new URL('.', location.href).href;
       // Primero en un hilo aparte (el juego no se frena); si el navegador no puede, en el principal.
@@ -68,14 +74,14 @@ export class PoseTracker {
         if (m.type === 'ready') { clearTimeout(timer); this.worker = w; this.delegate = m.delegate + ' · hilo aparte'; w.onmessage = ev => this.onResult(ev.data); resolve(); }
         else if (m.type === 'error') { clearTimeout(timer); reject(new Error(m.message)); }
       };
-      w.postMessage({ type: 'init', base, numPoses: this.numPoses });
+      w.postMessage({ type: 'init', base, numPoses: this.numPoses, model: this.model });
     });
   }
 
   async startMain(base) {
     const fileset = await FilesetResolver.forVisionTasks(base + 'vendor/mediapipe');
     const options = delegate => ({
-      baseOptions: { modelAssetPath: base + 'models/pose_landmarker_lite.task', delegate },
+      baseOptions: { modelAssetPath: base + `models/pose_landmarker_${this.model}.task`, delegate },
       runningMode: 'VIDEO',
       numPoses: this.numPoses,
       minPoseDetectionConfidence: 0.5,
@@ -108,6 +114,28 @@ export class PoseTracker {
     if (now - this._countT > 1000) { this.fps = this._count * 1000 / (now - this._countT); this._count = 0; this._countT = now; }
   }
 
+  // Cambiar de modelo: se descarta el detector cargado y se carga el nuevo al volver a empezar
+  setModel(m) { this.model = m; }
+  unload() {
+    this.worker?.terminate(); this.worker = null;
+    this.landmarker?.close?.(); this.landmarker = null;
+    this.loadedModel = null; this.busy = false; this.fresh = false;
+  }
+
+  // Luz: brillo medio de la imagen (0–255), mirado una vez por segundo en una copia diminuta
+  checkLight(now) {
+    if (now - this._lightT < 1000 || this.video.readyState < 2) return;
+    this._lightT = now;
+    const c = this._lc ||= Object.assign(document.createElement('canvas'), { width: 16, height: 12 });
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(this.video, 0, 0, 16, 12);
+    const d = x.getImageData(0, 0, 16, 12).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    this.light = sum / (d.length / 4);
+    this.dark = this.light < 45;
+  }
+
   stop() {
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
@@ -122,6 +150,7 @@ export class PoseTracker {
   // Llamar en cada cuadro del juego; devuelve true si hubo una detección nueva.
   tick(now) {
     if (!this.running || this.video.readyState < 2) return false;
+    this.checkLight(now);
     if (this.worker) {
       // el hilo aparte analiza una imagen cada vez; en cuanto termina, se le manda la siguiente (~30/s)
       if (!this.busy && now - this.lastRun >= 1000 / 30 && this.video.currentTime !== this.lastVideoTime) {

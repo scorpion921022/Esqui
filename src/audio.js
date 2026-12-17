@@ -1,6 +1,11 @@
 // Sonidos sintetizados con Web Audio (sin archivos): viento, canteo, monedas, saltos y golpes.
 export class Sfx {
-  constructor() { this.ctx = null; this.muted = localStorage.getItem('esqui.mute') === '1'; }
+  constructor() {
+    this.ctx = null;
+    this.vol = Number(localStorage.getItem('esqui.volSfx') ?? (localStorage.getItem('esqui.mute') === '1' ? 0 : 1));
+    if (!Number.isFinite(this.vol)) this.vol = 1;
+    this.muted = this.vol <= 0;
+  }
 
   unlock() {
     if (!this.ctx) {
@@ -8,7 +13,7 @@ export class Sfx {
       if (!AC) return;
       const ctx = this.ctx = new AC();
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.7;
+      this.master.gain.value = 0.7 * this.vol;
       this.master.connect(ctx.destination);
       const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -26,11 +31,12 @@ export class Sfx {
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
 
-  setMuted(m) {
-    this.muted = m;
-    localStorage.setItem('esqui.mute', m ? '1' : '0');
-    if (this.master) this.master.gain.value = m ? 0 : 0.7;
+  setVolume(v) {
+    this.vol = v; this.muted = v <= 0;
+    localStorage.setItem('esqui.volSfx', String(v));
+    if (this.master) this.master.gain.value = 0.7 * v;
   }
+  setMuted(m) { this.setVolume(m ? 0 : 1); }
 
   // Ruido continuo según la velocidad y el giro
   ambient(speed, steer, grounded, on) {

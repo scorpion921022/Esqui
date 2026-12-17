@@ -4,10 +4,10 @@ import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 
 let landmarker = null;
 
-async function init({ base, numPoses }) {
+async function init({ base, numPoses, model = 'lite' }) {
   const fileset = await FilesetResolver.forVisionTasks(base + 'vendor/mediapipe');
   const options = delegate => ({
-    baseOptions: { modelAssetPath: base + 'models/pose_landmarker_lite.task', delegate },
+    baseOptions: { modelAssetPath: base + `models/pose_landmarker_${model}.task`, delegate },
     runningMode: 'VIDEO',
     numPoses,
     minPoseDetectionConfidence: 0.5,

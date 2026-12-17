@@ -5,6 +5,9 @@ import * as THREE from 'three';
 import { geos, flatMat, gateGeo, part, merge, coinMerged, coinInstMat, makeFinish, makeSkier, makePowerUp, makeShieldBubble, RAMP, POWER, BOOST, boostGeo, boostMat, boostTex } from './models.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+import { WEATHERS, toState, mixState } from './weather.js';
+import { makeSnow, SNOW_MAX } from './snow.js';
+
 const isRunning = st => st === 'play' || st === 'idle';
 const lerp = (a, b, t) => a + (b - a) * t;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -32,6 +35,19 @@ function mulberry32(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
+
+// Práctica guiada: una pista corta y siempre igual que enseña cada movimiento
+export const PRACTICE = { id: 'practice', name: 'Práctica', len: 780, practice: true };
+const PRACTICE_STEPS = [
+  { at: 25, key: 'left', spawn: g => { for (let k = 0; k < 8; k++) g.spawn('coin', -7, 75 + k * 3.2); } },
+  { at: 120, key: 'right', spawn: g => { for (let k = 0; k < 8; k++) g.spawn('coin', 7, 170 + k * 3.2); } },
+  { at: 215, key: 'tuck', spawn: g => { for (let k = 0; k < 14; k++) g.spawn('coin', 0, 250 + k * 3.2); } },
+  { at: 320, key: 'jump', spawn: g => { for (const x of [-10, -5, 0, 5, 10]) g.spawn('log', x, 372); for (const x of [-5, 0, 5]) g.spawn('coin', x, 372.5, { y: 2.2 }); } },
+  { at: 410, key: 'dodge', spawn: g => { for (const x of [-9, 0, 9]) g.spawn('tree', x, 462); for (const x of [-4.5, 4.5]) g.spawn('tree', x, 492); } },
+  { at: 520, key: 'boost', spawn: g => { g.spawn('boost', 0, 568); for (let k = 0; k < 5; k++) g.spawn('coin', 0, 575 + k * 3.4); } },
+  { at: 610, key: 'gate', spawn: g => { g.spawn('gateR', 0, 652, { hw: 3.2 }); g.spawn('gateB', 3, 682, { hw: 3.2 }); } },
+  { at: 700, key: 'finish', spawn: () => {} },
+];
 
 // Obstáculos: r = radio de choque; low = se puede saltar (con altura h)
 const OBST = {
@@ -91,6 +107,14 @@ export class Game {
     this.track.add(this.finish);
     this.world.updateMatrixWorld(true);   // la ladera no se mueve: su matriz se calcula una vez
 
+    this.weather = 'sol';
+    this.wx = toState(WEATHERS.sol);
+    this.wxTo = toState(WEATHERS.sol);
+    this.wxRate = 1;
+    this.skins = [0, 1];
+    this.speedK = 1;           // dificultad (solo supervivencia)
+    this.spaceK = 1;
+    this.ghostData = null;
     this.rng = Math.random;
     this.mode = 'survival';
     this.trackDef = null;
@@ -104,6 +128,7 @@ export class Game {
     this.setupPlayers(1);
     this.resetRun();
     this.prefill();
+    this.applyWeather();
   }
 
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
@@ -112,7 +137,7 @@ export class Game {
   setQuality(q) {
     this.quality = q;
     this.slow = false;
-    this.flakePts.visible = true;
+    this.snow.visible = true;
     this.setRatioLimits();
     this.ratio = this.startRatio;
     if (this.w) { this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(this.w, this.h, false); }
@@ -145,8 +170,8 @@ export class Game {
     let r = this.ratio;
     if (this.ft > 20 && r > 0.55) r = Math.max(0.55, r - (this.ft > 30 ? 0.2 : 0.1));
     else if (this.ft < 14.5 && r < this.maxRatio) r = Math.min(this.maxRatio, r + 0.1);
-    // si aun así va lento, quitar sombras y copos
-    if (!this.slow && r <= 0.55 && this.ft > 24) { this.slow = true; this.flakePts.visible = false; this.applyShadows(); }
+    // si aun así va lento, quitar sombras y dejar menos copos
+    if (!this.slow && r <= 0.55 && this.ft > 24) { this.slow = true; this.applyShadows(); this.applyWeather(); }
     if (r !== this.ratio) { this.ratio = r; this.renderer.setPixelRatio(r); this.renderer.setSize(this.w, this.h, false); }
   }
 
@@ -173,7 +198,8 @@ export class Game {
 
   // ------------------------------------------------------------ escenario
   addLights() {
-    this.scene.add(new THREE.HemisphereLight(0xe6f1ff, 0x8ea6c8, 1.25));
+    this.hemi = new THREE.HemisphereLight(0xe6f1ff, 0x8ea6c8, 1.25);
+    this.scene.add(this.hemi);
     const sun = this.sun = new THREE.DirectionalLight(0xfff1dc, 2.1);
     sun.position.set(22, 55, -30);
     sun.target.position.set(0, 0, -6);
@@ -183,26 +209,50 @@ export class Game {
     sun.shadow.bias = -0.0008;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun, sun.target);
-    const fill = new THREE.DirectionalLight(0xcfe0ff, 0.55);
+    const fill = this.fill = new THREE.DirectionalLight(0xcfe0ff, 0.55);
     fill.position.set(-10, 20, 30);
     this.scene.add(fill);
     this.sunDir = sun.position.clone().sub(sun.target.position).normalize();
   }
 
   addSky() {
-    const mat = new THREE.ShaderMaterial({
+    // Cielo pintado por la tarjeta gráfica: degradado, sol, luna, estrellas y aurora boreal
+    const C = c => ({ value: new THREE.Color(c) }), F = v => ({ value: v });
+    const mat = this.skyMat = new THREE.ShaderMaterial({
       uniforms: {
-        top: { value: new THREE.Color(0x3f7fd6) }, horizon: { value: new THREE.Color(0xd9e9fb) },
-        bottom: { value: new THREE.Color(0xeef5ff) }, sunDir: { value: new THREE.Vector3() },
+        top: C(0x3f7fd6), horizon: C(0xd9e9fb), bottom: C(0xeef5ff), sunCol: C(0xfff1dc), fogCol: C(0xdde9f7),
+        sunDir: { value: new THREE.Vector3() }, sunDisk: F(1), sunGlow: F(1), stars: F(0), aurora: F(0), moon: F(0), haze: F(0), time: F(0),
       },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top, horizon, bottom, sunCol, fogCol, sunDir; uniform float sunDisk, sunGlow, stars, aurora, moon, haze, time; varying vec3 vDir;
+        float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         void main(){
           vec3 d = normalize(vDir); float h = d.y;
           vec3 col = mix(horizon, top, smoothstep(0.0, 0.55, h));
           col = mix(col, bottom, smoothstep(0.0, -0.25, h));
           float s = max(dot(d, sunDir), 0.0);
-          col += vec3(1.0, 0.86, 0.6) * (pow(s, 900.0) * 3.0 + pow(s, 40.0) * 0.35 + pow(s, 6.0) * 0.12);
+          col += sunCol * (pow(s, 900.0) * 3.0 * sunDisk + (pow(s, 40.0) * 0.35 + pow(s, 6.0) * 0.12) * sunGlow);
+          // estrellas (titilan)
+          if (stars > 0.0 && h > 0.02) {
+            vec3 q = floor(d * 380.0);
+            float r = hash(q);
+            if (r > 0.9965) col += vec3(0.85, 0.9, 1.0) * stars * smoothstep(0.02, 0.25, h) * (0.55 + 0.45 * sin(time * (2.0 + r * 6.0) + r * 60.0)) * (r - 0.9965) * 290.0;
+          }
+          // luna
+          vec3 md = normalize(vec3(0.45, 0.42, -0.79));
+          float m = dot(d, md);
+          col += vec3(0.95, 0.97, 1.0) * moon * (smoothstep(0.99935, 0.99955, m) * 1.6 + pow(max(m, 0.0), 60.0) * 0.25);
+          // aurora: cortinas verdes y moradas que ondulan
+          if (aurora > 0.0 && h > 0.03) {
+            float band = sin(d.x * 5.0 + time * 0.25 + sin(d.z * 3.0 + time * 0.17) * 1.8);
+            float band2 = sin(d.x * 9.0 - time * 0.18 + d.z * 2.0);
+            float curtain = smoothstep(0.35, 1.0, band) + 0.6 * smoothstep(0.6, 1.0, band2);
+            float hgt = smoothstep(0.05, 0.22, h) * smoothstep(0.75, 0.3, h);
+            float rays = 0.65 + 0.35 * sin(d.x * 140.0 + time * 1.3);
+            vec3 ac = mix(vec3(0.15, 1.0, 0.55), vec3(0.65, 0.3, 1.0), smoothstep(0.15, 0.6, h));
+            col += ac * curtain * hgt * rays * aurora * 0.85;
+          }
+          col = mix(col, fogCol, haze * smoothstep(0.65, -0.05, h));
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -215,7 +265,7 @@ export class Game {
 
     // nubes bajas y lentas (cada nube es una sola pieza)
     this.clouds = new THREE.Group();
-    const cm = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false, transparent: true, opacity: 0.92 });
+    const cm = this.cloudMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false, transparent: true, opacity: 0.92, depthWrite: false });
     for (let i = 0; i < 9; i++) {
       const parts = [];
       for (let k = 0; k < 5; k++) parts.push(part(new THREE.IcosahedronGeometry(rand(7, 13), 0), 0xffffff, { x: k * 9 - 18 + rand(-3, 3), y: rand(-2, 3), z: rand(-4, 4), sy: 0.55 }));
@@ -239,7 +289,8 @@ export class Game {
     };
     layer(12, -520, 0xc3d3ea, 120, 200);
     layer(15, -440, 0x9fb5d4, 80, 150);
-    this.scene.add(new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false })));
+    this.mountMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false });
+    this.scene.add(new THREE.Mesh(merge(parts), this.mountMat));
   }
 
   addGround() {
@@ -319,15 +370,9 @@ export class Game {
     this.track.add(this.sprayPts);
     for (let i = 0; i < N; i++) this.spray.p[i * 3 + 1] = -99;
 
-    // Copos que caen (alrededor de la cámara)
-    const F = 500;
-    this.flakes = new Float32Array(F * 3);
-    for (let i = 0; i < F; i++) { this.flakes[i * 3] = rand(-40, 40); this.flakes[i * 3 + 1] = rand(0, 22); this.flakes[i * 3 + 2] = rand(-90, 15); }
-    const fg = new THREE.BufferGeometry();
-    fg.setAttribute('position', new THREE.BufferAttribute(this.flakes, 3));
-    this.flakePts = new THREE.Points(fg, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12, transparent: true, opacity: 0.85, depthWrite: false }));
-    this.flakePts.frustumCulled = false;
-    this.world.add(this.flakePts);
+    // Nieve que cae: en la tarjeta gráfica, infinita
+    this.snow = makeSnow();
+    this.world.add(this.snow);
   }
 
   emitSpray(x, y, s, n, { spread = 1, up = 3, vs = 0, color = 0xffffff } = {}) {
@@ -354,15 +399,44 @@ export class Game {
       if (s.life[i] <= 0 || s.p[i * 3 + 1] < -1) { s.life[i] = 0; s.p[i * 3 + 1] = -99; }
     }
     this.sprayPts.geometry.attributes.position.needsUpdate = true;
-    const f = this.flakes;
-    for (let i = 0; i < f.length; i += 3) {
-      f[i + 1] -= 1.6 * dt;
-      f[i] += Math.sin(this.time + i) * 0.3 * dt;
-      f[i + 2] += flow * 0.9;
-      if (f[i + 1] < 0 || f[i + 2] > 15) { f[i] = rand(-40, 40); f[i + 1] = rand(8, 22); f[i + 2] = rand(-90, -10); }
-    }
-    this.flakePts.geometry.attributes.position.needsUpdate = true;
+    const su = this.snow.material.uniforms;
+    su.uTime.value += dt;
+    su.uWind.value = (su.uWind.value + this.wx.wind * (this.wx.gust > 0.2 ? 0.4 + 1.6 * this.gustNow : 1) * dt) % 8000;
     for (const c of this.clouds.children) { c.position.x += dt * 1.5; if (c.position.x > 360) c.position.x = -360; }
+  }
+
+  // ------------------------------------------------------------ clima
+  // seconds: 0 = de golpe; si no, transición suave
+  setWeather(id, seconds = 0) {
+    this.weather = id;
+    this.wxTo = toState(WEATHERS[id]);
+    if (!seconds) { this.wx = toState(WEATHERS[id]); this.wxRate = 1e9; }
+    else this.wxRate = 1 / seconds;
+    this.applyWeather();
+  }
+
+  applyWeather() {
+    const w = this.wx, u = this.skyMat.uniforms;
+    u.top.value.copy(w.top); u.horizon.value.copy(w.horizon); u.bottom.value.copy(w.bottom);
+    u.sunCol.value.copy(w.sunCol); u.fogCol.value.copy(w.fog); u.sunDir.value.copy(w.sun);
+    u.sunDisk.value = w.sunDisk; u.sunGlow.value = w.sunGlow; u.stars.value = w.stars; u.aurora.value = w.aurora;
+    u.moon.value = w.moon; u.haze.value = w.haze; u.time.value = this.time;
+    this.scene.fog.color.copy(w.fog); this.scene.fog.near = w.near; this.scene.fog.far = w.far;
+    this.scene.background.copy(w.fog);
+    this.hemi.color.copy(w.hemiSky); this.hemi.groundColor.copy(w.hemiGround); this.hemi.intensity = w.hemiI;
+    this.sun.color.copy(w.sunCol); this.sun.intensity = w.sunI;
+    this.sun.position.copy(w.sun).multiplyScalar(70).add(this.sun.target.position);
+    this.fill.intensity = w.fillI;
+    this.cloudMat.color.copy(w.cloudCol); this.cloudMat.opacity = 0.92 * w.clouds;
+    this.clouds.visible = w.clouds > 0.02;
+    this.mountMat.color.setScalar(1 - w.haze * 0.92); this.mountMat.emissive.copy(w.fog).multiplyScalar(w.haze * 0.92);
+    this.cloudMat.emissive.copy(w.fog).multiplyScalar(w.haze * 0.8);
+    this.renderer.toneMappingExposure = w.exposure;
+    const su = this.snow.material.uniforms;
+    this.snow.geometry.setDrawRange(0, Math.round(SNOW_MAX * Math.min(1, (this.state === 'idle' ? Math.max(0.55, w.snow) : w.snow) * (this.slow ? 0.4 : 1))));
+    su.uSize.value = w.snowSize; su.uFall.value = w.fall; su.uFar.value = Math.min(100, w.far * 0.8);
+    su.uColor.value.setRGB(1, 1, 1).lerp(this._nightSnow ||= new THREE.Color(0xb8c8ff), w.night * 0.6);
+    for (const p of this.players) p.lamp.intensity = w.lamp * 140;
   }
 
   // ------------------------------------------------------------ jugadores
@@ -373,7 +447,12 @@ export class Game {
     }
     this.players = [];
     for (let i = 0; i < n; i++) {
-      const skier = makeSkier(i);
+      const skier = makeSkier(this.skins[i] ?? i);
+      // linterna en el casco (de noche ilumina la pista por delante)
+      const lamp = new THREE.SpotLight(0xffe6c0, 0, 48, 0.55, 0.55, 1.1);
+      lamp.position.set(0, 1.7, -0.2);
+      lamp.target.position.set(0, 0, -16);
+      skier.root.add(lamp, lamp.target);
       const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
       const trail = new Trail();
       const shieldMesh = makeShieldBubble();
@@ -382,10 +461,11 @@ export class Game {
       skier.shadow.visible = this.quality !== 'high';
       this.track.add(skier.root, skier.shadow, trail.mesh);
       this.world.add(camera);
-      this.players.push({ id: i, skier, camera, trail, shieldMesh });
+      this.players.push({ id: i, skier, camera, trail, shieldMesh, lamp });
     }
     this.applyShadows();
     this.layout();
+    if (this.skyMat) this.applyWeather();
   }
 
   resetRun() {
@@ -395,7 +475,7 @@ export class Game {
       crashT: 0, invuln: 0, jumpBuf: 0, air: 0, tumble: 0, lives: MAX_LIVES, alive: true, coins: 0, points: 0,
       combo: 1, gates: 0, maxSpeed: 0, camX: 0, steerVis: 0, tuckVis: 0, shake: 0,
       power: { magnet: 0, rocket: 0, shield: 0, x2: 0, jump: 0 },
-      finished: false, finishTime: null, place: 0, boost: 0, spin: 0, trick: false, nearMiss: 0,
+      finished: false, finishTime: null, place: 0, boost: 0, spin: 0, trick: false, nearMiss: 0, rec: [], spinRate: Math.PI * 2 / 0.85,
     }));
     this.raceTime = 0;
     this.finishedCount = 0;
@@ -405,6 +485,9 @@ export class Game {
     this.players.forEach(p => p.trail.reset());
     this.overT = 0;
     this.overSent = false;
+    this.scriptI = 0;
+    this.promptI = 0;
+    this.ghostI = 0;
     this.nextPowerAt = 170;
     this.introT = 0;
   }
@@ -416,8 +499,9 @@ export class Game {
   // opts: { mode: 'survival' | 'race', track: una de TRACKS }
   startRun(n = this.players.length, opts = {}) {
     this.mode = opts.mode || 'survival';
-    this.trackDef = this.mode === 'race' ? opts.track || TRACKS[0] : null;
-    this.rng = this.trackDef ? mulberry32(this.trackDef.seed) : Math.random;
+    this.trackDef = this.mode === 'race' ? opts.track || TRACKS[0] : this.mode === 'practice' ? PRACTICE : null;
+    this.rng = this.trackDef?.seed ? mulberry32(this.trackDef.seed) : Math.random;
+    if (this.mode !== 'race') this.ghostData = null;
     if (n !== this.players.length) this.setupPlayers(n);
     this.state = 'countdown';            // antes de generar la pista (la primera fila depende del estado)
     this.resetRun();
@@ -432,6 +516,16 @@ export class Game {
   }
 
   go() { this.state = 'play'; for (const p of this.players) p.speed = 10; }
+
+  // Trajes de cada jugador (índices de SKIN): se rehacen los esquiadores
+  setSkins(arr) {
+    if (arr.every((v, i) => this.skins[i] === v)) return;
+    this.skins = [...arr];
+    const st = this.state;
+    this.setupPlayers(this.players.length);
+    this.resetRun(); this.prefill();
+    this.state = st;
+  }
 
   // ------------------------------------------------------------ entidades
   obtain(type) {
@@ -593,6 +687,11 @@ export class Game {
   }
 
   fillAhead() {
+    if (this.trackDef?.practice) {
+      while (this.scriptI < PRACTICE_STEPS.length && PRACTICE_STEPS[this.scriptI].at < this.lead + AHEAD) PRACTICE_STEPS[this.scriptI++].spawn(this);
+      if (this.trackDef.len < this.lead + AHEAD && !this.finish.visible) { this.finish.position.set(0, 0, -this.trackDef.len); this.finish.visible = true; }
+      return;
+    }
     while (this.spawnCursor < this.lead + AHEAD) {
       if (this.trackDef && this.spawnCursor >= this.trackDef.len - 30) {
         // fin de la pista: arco de meta y nada más
@@ -601,7 +700,7 @@ export class Game {
         this.spawnCursor = Infinity;
         break;
       }
-      this.spawnCursor += this.spawnRow(this.spawnCursor);
+      this.spawnCursor += this.spawnRow(this.spawnCursor) * (this.trackDef ? 1 : this.spaceK);
     }
   }
 
@@ -614,7 +713,7 @@ export class Game {
       this.emit('shieldBreak', { pid: p.id });
       return;
     }
-    if (this.mode !== 'race') p.lives--;
+    if (!this.trackDef) p.lives--;
     p.crashT = 1.3;
     p.tumble = 0;
     p.combo = 1;
@@ -622,7 +721,7 @@ export class Game {
     for (const k in p.power) p.power[k] = 0;
     this.emitSpray(p.x, 0.3, p.dist, 40, { spread: 1.6, up: 5, vs: p.speed * 0.4 });
     this.emit('crash', { pid: p.id, lives: p.lives });
-    if (this.mode !== 'race' && p.lives <= 0) { p.alive = false; this.emit('out', { pid: p.id }); }
+    if (!this.trackDef && p.lives <= 0) { p.alive = false; this.emit('out', { pid: p.id }); }
   }
 
   gain(p, pts) { p.points += pts * (p.power.x2 > 0 ? 2 : 1); }
@@ -645,12 +744,20 @@ export class Game {
   // ctls: [{ steer, tuck, jump }] — uno por jugador. dt en segundos.
   update(dt, ctls = []) {
     this.time += dt;
+    mixState(this.wx, this.wxTo, Math.min(1, dt * this.wxRate * 2.5));
+    this.applyWeather();
     const st = this.state;
     const running = st === 'play' || st === 'idle' || st === 'over';
     const n = this.players.length;
     const lead = this.lead;
-    const race = this.mode === 'race';
+    const race = !!this.trackDef;             // carrera o práctica: con meta y sin vidas
     if (st === 'play' && race) this.raceTime += dt;
+    // práctica: avisos de cada paso
+    if (this.trackDef?.practice && (st === 'play' || st === 'countdown')) {
+      while (this.promptI < PRACTICE_STEPS.length && lead >= PRACTICE_STEPS[this.promptI].at) this.emit('practice', { key: PRACTICE_STEPS[this.promptI++].key });
+    }
+    // ventisca: ráfagas que empujan a los dos esquiadores por igual
+    this.gustNow = this.wx.gust > 0.2 ? Math.sin(this.time * 0.9) * Math.sin(this.time * 0.31 + 1.3) * this.wx.gust : 0;
     if (st === 'countdown') this.introT += dt; else if (st === 'play') this.introT = 9;
     boostTex.offset.y = (boostTex.offset.y - dt * 2.2) % 1;
 
@@ -684,7 +791,7 @@ export class Game {
 
       if (running && p.alive) {
         // velocidad: aumenta con la distancia; agacharse acelera; girar fuerte frena
-        const base = 17 + Math.min(18, p.dist / 110);
+        const base = (17 + Math.min(18, p.dist / 110)) * (race ? 1 : this.speedK) * (this.trackDef?.practice ? 0.85 : 1);
         let target = st === 'over' || p.crashT > 0 ? 0 : base * (1 + 0.45 * tuck) - Math.abs(steer) * 4;
         if (rocket) target = base * 1.5 + 8;
         if (p.boost > 0) target = Math.max(target, base * 1.45 + 6);
@@ -699,6 +806,7 @@ export class Game {
       const tv = steer * (7 + p.speed * 0.33);
       p.vx += (tv - p.vx) * Math.min(1, dt * (p.grounded || rocket ? 8 : 2.5));
       p.x += p.vx * dt;
+      if (this.gustNow && st === 'play' && p.grounded) p.x += this.gustNow * 2.4 * dt;
       if (Math.abs(p.x) > TRACK) {
         p.x = Math.sign(p.x) * TRACK; p.vx *= -0.3; p.speed *= 1 - dt * 1.2;
         if (Math.random() < 0.5) this.emitSpray(p.x, 0.1, p.dist, 2, { vs: p.speed * 0.5 });
@@ -725,6 +833,10 @@ export class Game {
         this.emit('finish', { pid: p.id, time: p.finishTime, place: p.place });
         for (const c of [0xff6a2b, 0xffc928, 0x2fbf71, 0x2b6ef2, 0xff5aa5, 0xffffff]) this.emitSpray(p.x, 2, p.dist + 9, 12, { spread: 2.4, up: 6, vs: p.speed * 0.6, color: c });
       }
+
+      // grabación para el fantasma (10 veces por segundo)
+      if (race && st === 'play' && !p.finished && this.raceTime >= p.rec.length * 0.1)
+        p.rec.push(+p.x.toFixed(2), +p.y.toFixed(2), +p.dist.toFixed(2), +p.steerVis.toFixed(2), +p.tuckVis.toFixed(2), +p.spin.toFixed(2));
 
       // salto
       if (p.grounded && p.jumpBuf > 0 && p.crashT <= 0 && running && !rocket) {
@@ -758,7 +870,7 @@ export class Game {
       }
       p.air = p.grounded ? Math.max(0, p.air - dt * 5) : Math.min(1, p.air + dt * 4);
       // giro de 360° al salir de una rampa
-      if (p.trick && !p.grounded) p.spin = Math.min(Math.PI * 2, p.spin + dt * Math.PI * 2 / 0.85);
+      if (p.trick && !p.grounded) p.spin = Math.min(Math.PI * 2, p.spin + dt * p.spinRate);
 
       // nieve al cantear y huellas
       if (p.grounded && p.speed > 5 && Math.random() < Math.abs(steer) * 1.2 + tuck * 0.3)
@@ -784,6 +896,7 @@ export class Game {
     }
     if (running) this.fillAhead();
     this.updateCoins();
+    this.updateGhost();
 
     let flow = 0;
     for (const p of this.players) flow = Math.max(flow, (p.dist - p.prevDist));
@@ -856,7 +969,7 @@ export class Game {
           e.onRamp[p.id] = false;
           if (!rocket && (p.grounded || p.y > 0.3)) {
             p.vy = 12 + p.speed * 0.05; p.grounded = false; p.y = Math.max(p.y, RAMP.H);
-            p.trick = true; p.spin = 0;
+            p.trick = true; p.spin = 0; p.spinRate = Math.PI * 2 / 0.85;
             if (playing) { this.gain(p, 25); this.emit('ramp', { pid: p.id }); }
           }
         } else if (!onX) e.onRamp[p.id] = false;
@@ -876,6 +989,30 @@ export class Game {
       }
     }
   }
+
+  // Fantasma: repite la mejor bajada guardada de esta pista
+  setGhost(data) { this.ghostData = data && data.d && data.d.length >= 12 ? data : null; }
+  updateGhost() {
+    const G = this.ghostData;
+    if (!G || this.mode !== 'race') { if (this.ghost) this.ghost.root.visible = false; return; }
+    if (!this.ghost) {
+      this.ghost = makeSkier(0);
+      const gm = new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.38, depthWrite: false });
+      this.ghost.root.traverse(o => { if (o.isMesh || o.isPoints) { o.material = gm; o.castShadow = false; } });
+      this.track.add(this.ghost.root);
+    }
+    const d = G.d, n = d.length / 6;
+    const tt = this.state === 'play' || this.state === 'over' ? this.raceTime : 0;
+    const f = Math.min(n - 1.001, tt / 0.1), i = Math.floor(f), k = f - i, j = Math.min(n - 1, i + 1);
+    const at = o => d[i * 6 + o] + (d[j * 6 + o] - d[i * 6 + o]) * k;
+    const g = this.ghost;
+    g.root.visible = true;
+    g.root.position.set(at(0), at(1), -at(2));
+    g.root.rotation.z = -at(3) * 0.42;
+    g.body.rotation.y = at(5);
+    g.pose({ steer: at(3), tuck: at(4), air: at(1) > 0.3 ? 1 : 0, speed: 25, rocket: false, dt: 1 / 60 });
+  }
+  ghostRecord(p) { return { time: p.finishTime, d: p.rec }; }
 
   stats(p) {
     return {
@@ -909,7 +1046,13 @@ export class Game {
       if (Math.abs(e.x - p.x) < w) steer = e.x > p.x ? -1 : 1;
     }
     if (p.speed < 14) p.speed = 14;
-    return { steer: clamp(steer, -1, 1), tuck: 0.2, jump: false };
+    // de vez en cuando, un salto con giro (para lucirse en el menú)
+    let jump = false;
+    if (this.time > (p.idleJumpAt || 3) && p.grounded) {
+      p.idleJumpAt = this.time + 3.5 + Math.random() * 3;
+      jump = true; p.trick = true; p.spin = 0; p.spinRate = Math.PI * 2 / 0.62;
+    }
+    return { steer: clamp(steer, -1, 1), tuck: 0.2, jump };
   }
 
   updateSkier(p, dt) {
@@ -981,6 +1124,9 @@ export class Game {
       this.track.position.z = p.dist;
       this.forest.position.z = ((p.dist % PERIOD) + PERIOD) % PERIOD;
       this.groundTex.offset.y = (p.dist / 10) % 1;
+      const su = this.snow.material.uniforms;
+      su.uFlow.value = p.dist % 110;
+      su.uScale.value = v.h * this.ratio * 0.9;
       const y = H - v.y - v.h;                          // WebGL: origen abajo
       r.setViewport(v.x, y, v.w, v.h);
       r.setScissor(v.x, y, v.w, v.h);

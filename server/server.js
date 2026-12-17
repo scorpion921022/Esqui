@@ -30,7 +30,7 @@ const MIME = {
   '.svg': 'image/svg+xml', '.json': 'application/json', '.wasm': 'application/wasm', '.task': 'application/octet-stream',
   '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
-const ALLOWED = ['index.html', 'style.css', 'favicon.svg', 'dist', 'vendor', 'models'];
+const ALLOWED = ['index.html', 'style.css', 'favicon.svg', 'sw.js', 'manifest.webmanifest', 'icons', 'dist', 'vendor', 'models'];
 const COMPRESS = new Set(['.html', '.js', '.css', '.svg', '.json', '.wasm']);
 
 // --------------------------------------------------------------- archivos (con gzip en memoria)

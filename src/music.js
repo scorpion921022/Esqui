@@ -18,7 +18,9 @@ const PENTA = [57, 60, 62, 64, 67, 69, 72, 74, 76];
 export class Music {
   constructor() {
     this.ctx = null;
-    this.muted = localStorage.getItem('esqui.music') === '0';
+    this.vol = Number(localStorage.getItem('esqui.volMusic') ?? (localStorage.getItem('esqui.music') === '0' ? 0 : 1));
+    if (!Number.isFinite(this.vol)) this.vol = 1;
+    this.muted = this.vol <= 0;
     this.level = 0;        // intensidad sonando
     this.target = 0;       // intensidad pedida
     this.boost = 0;        // +1 mientras hay un potenciador fuerte
@@ -35,7 +37,7 @@ export class Music {
     this.comp = ctx.createDynamicsCompressor();
     this.comp.threshold.value = -16; this.comp.ratio.value = 4;
     this.out = ctx.createGain();
-    this.out.gain.value = this.muted ? 0 : 0.55;
+    this.out.gain.value = 0.55 * this.vol;
     this.comp.connect(this.out).connect(ctx.destination);
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass'; this.filter.frequency.value = 1400; this.filter.Q.value = 0.5;
@@ -47,11 +49,12 @@ export class Music {
     this.delay.connect(fb).connect(this.delay); this.delay.connect(wet).connect(this.filter);
   }
 
-  setMuted(m) {
-    this.muted = m;
-    localStorage.setItem('esqui.music', m ? '0' : '1');
-    if (this.out) this.out.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.1);
+  setVolume(v) {
+    this.vol = v; this.muted = v <= 0;
+    localStorage.setItem('esqui.volMusic', String(v));
+    if (this.out) this.out.gain.setTargetAtTime(0.55 * v, this.ctx.currentTime, 0.1);
   }
+  setMuted(m) { this.setVolume(m ? 0 : 1); }
 
   get bpm() { return 104 + Math.min(this.level, 5) * 6; }
 

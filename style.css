@@ -271,3 +271,114 @@ body[data-screen="menu"] #menu .panel { animation: slideIn 0.7s cubic-bezier(.2,
 .flash.gold { background: radial-gradient(ellipse at 50% 50%, rgba(255, 210, 58, 0.15) 20%, rgba(255, 210, 58, 0.6) 100%); animation: flashOut 1s ease-out; }
 @keyframes flashOut { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { h1.hero, #btnCam1, body[data-screen="menu"] #menu .panel { animation: none; } }
+
+/* ------------------------------------------------ v5: portada, menú de cristal, clima, ajustes, vestuario */
+/* capa de copos grandes delante de todo (portada y menú) */
+#frontSnow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.screen { z-index: 2; }
+#hud { z-index: 2; }
+body:not([data-screen="splash"]):not([data-screen="menu"]):not([data-screen="modeScreen"]):not([data-screen="settings"]):not([data-screen="locker"]):not([data-screen="help"]):not([data-screen="topScreen"]) #frontSnow { display: none; }
+
+/* portada */
+#splash { background: radial-gradient(ellipse at 50% 45%, rgba(8, 18, 38, 0.28) 0%, rgba(8, 18, 38, 0.4) 45%, rgba(8, 18, 38, 0.75) 100%); cursor: pointer; overflow: hidden; }
+#splash::before { content: ''; position: absolute; inset: -50%; background: conic-gradient(from 0deg at 50% 50%, transparent 0 20deg, rgba(255, 255, 255, 0.10) 25deg, transparent 32deg 80deg, rgba(160, 220, 255, 0.10) 88deg, transparent 96deg 150deg, rgba(255, 255, 255, 0.08) 158deg, transparent 166deg 360deg); animation: rays 40s linear infinite; pointer-events: none; }
+@keyframes rays { to { transform: rotate(360deg); } }
+.splash-inner { position: relative; text-align: center; display: grid; justify-items: center; gap: 14px; }
+.splash-badge { padding: 8px 16px; border-radius: 30px; background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.45); color: #fff; font-weight: 800; font-size: 14px; letter-spacing: 0.04em; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); animation: fadeUp 0.8s 1.3s both; }
+.logo { display: flex; gap: 0; margin: -0.12em 0 -0.2em; font-size: clamp(96px, 22vw, 230px); line-height: 0.9; letter-spacing: -0.03em; perspective: 600px; filter: drop-shadow(0 6px 0 rgba(23, 70, 140, 0.55)) drop-shadow(0 18px 30px rgba(8, 18, 38, 0.5)); }
+.logo span { display: inline-block; margin: 0; padding: 0.12em 0.01em 0.2em; font-size: 1em; letter-spacing: inherit; text-transform: none;
+  background: linear-gradient(180deg, #ffffff 0%, #e6f4ff 45%, #9fd3ff 70%, #4f8fe0 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+    animation: drop 0.9s calc(var(--i) * 0.11s) cubic-bezier(.3, 1.7, .5, 1) both, bob 3.2s calc(1.2s + var(--i) * 0.18s) ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes drop { 0% { transform: translateY(-120vh) rotate(-25deg) scale(0.6); opacity: 0; } 60% { opacity: 1; } 75% { transform: translateY(6%) scaleY(0.82) scaleX(1.12); } 100% { transform: none; } }
+@keyframes bob { 50% { transform: translateY(-5%) rotate(calc((var(--i) - 2) * 1.5deg)); } }
+.logo::after { content: ''; position: absolute; }
+.splash-sub { color: #fff; font-weight: 900; font-size: clamp(16px, 3vw, 26px); letter-spacing: 0.32em; text-transform: uppercase; text-shadow: 0 2px 12px rgba(8, 18, 38, 0.6); animation: fadeUp 0.8s 1s both, spread 1.6s 1s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes spread { from { letter-spacing: 1em; } }
+@keyframes fadeUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.tap { position: relative; margin-top: 18px; padding: 18px 40px; border: 0; border-radius: 40px; font: inherit; font-weight: 900; font-size: clamp(18px, 2.6vw, 24px); color: #fff; cursor: pointer;
+  background: linear-gradient(90deg, #ff6a2b, #ff9a3c, #ff6a2b); background-size: 200% 100%; box-shadow: 0 10px 30px rgba(255, 106, 43, 0.5); animation: fadeUp 0.8s 1.6s both, tapShine 2.4s linear infinite; }
+.tap::before, .tap::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 3px solid rgba(255, 200, 150, 0.8); animation: ring 2s 2s ease-out infinite; }
+.tap::after { animation-delay: 3s; }
+@keyframes ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(1.5, 1.9); opacity: 0; } }
+@keyframes tapShine { to { background-position: -200% 0; } }
+
+/* menú: panel de cristal que entra en 3D */
+body[data-screen="menu"] #menu { background: linear-gradient(90deg, rgba(8, 18, 38, 0.45), rgba(8, 18, 38, 0) 60%); }
+.menu-panel { position: relative; overflow: hidden; width: min(470px, 100%);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.95), rgba(236, 246, 255, 0.86) 60%, rgba(214, 234, 255, 0.82));
+  border: 1px solid rgba(255, 255, 255, 0.9); box-shadow: 0 30px 80px rgba(8, 18, 38, 0.45), inset 0 1px 0 #fff; transition: transform 0.25s ease-out; transform-style: preserve-3d; }
+.menu-panel::before { content: ''; position: absolute; top: -40%; left: -60%; width: 40%; height: 180%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent); transform: rotate(18deg); animation: sweep 6s 1.2s ease-in-out infinite; pointer-events: none; }
+@keyframes sweep { 0% { left: -60%; } 30%, 100% { left: 130%; } }
+body[data-screen="menu"] #menu .panel { animation: flipIn 0.9s cubic-bezier(.2, .9, .3, 1.1) both; }
+@keyframes flipIn { from { transform: perspective(900px) rotateY(-35deg) translateX(-80px) scale(0.92); opacity: 0; } to { opacity: 1; } }
+.menu-panel > * { animation: fadeUp 0.6s both; }
+.menu-panel > :nth-child(2) { animation-delay: 0.1s; } .menu-panel > :nth-child(3) { animation-delay: 0.18s; } .menu-panel > :nth-child(4) { animation-delay: 0.26s; }
+.menu-panel > :nth-child(5) { animation-delay: 0.32s; } .menu-panel > :nth-child(6) { animation-delay: 0.38s; } .menu-panel > :nth-child(8) { animation-delay: 0.44s; }
+.menu-panel > :nth-child(9) { animation-delay: 0.5s; } .menu-panel > :nth-child(10) { animation-delay: 0.56s; } .menu-panel > :nth-child(11) { animation-delay: 0.62s; }
+.menu-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.menu-top .chip { margin-bottom: 0; }
+.wallet { padding: 6px 12px; border-radius: 20px; background: linear-gradient(180deg, #ffe17a, #ffc928); color: #6b4a00; font-weight: 900; box-shadow: 0 3px 0 #d69e00; white-space: nowrap; }
+.menu-panel h1.hero { margin-top: 10px; }
+.ticker { overflow: hidden; margin: 0 -24px 12px; padding: 7px 0; background: linear-gradient(90deg, #0f2340, #1d3f73); color: #fff; font-weight: 800; font-size: 13px; white-space: nowrap;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.ticker-track { display: inline-flex; gap: 28px; padding-left: 28px; animation: marquee 32s linear infinite; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+.tile { margin: 0; display: grid; justify-items: center; gap: 2px; font-size: 24px; padding: 10px 4px; line-height: 1; transition: transform 0.15s, background 0.15s; }
+.tile span { font-size: 12px; font-weight: 800; line-height: 1.15; }
+.tile:hover { transform: translateY(-3px); background: #d6e6fa; }
+.btn { position: relative; overflow: hidden; }
+.btn.primary::after { content: ''; position: absolute; top: 0; left: -80%; width: 50%; height: 100%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent); transform: skewX(-20deg); animation: btnShine 3.5s ease-in-out infinite; pointer-events: none; }
+@keyframes btnShine { 0%, 60% { left: -80%; } 100% { left: 140%; } }
+.btn.primary.alt::after { animation-delay: 0.6s; }
+
+/* clima */
+.wx-chip { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); padding: 9px 16px; border-radius: 30px; background: rgba(8, 18, 38, 0.55); border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; font-weight: 800; font-size: 15px; animation: fadeUp 0.7s both; }
+.wx-chip span { font-size: 20px; vertical-align: -2px; }
+.wx-badge { position: fixed; left: 50%; top: 16%; transform: translateX(-50%); z-index: 3; display: grid; justify-items: center; gap: 2px; padding: 12px 26px; border-radius: 22px; background: rgba(8, 18, 38, 0.62); border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; text-align: center; pointer-events: none; animation: wxIn 2.4s ease-out both; }
+.wx-badge span { font-size: 40px; line-height: 1; }
+.wx-badge b { font-size: 22px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; }
+.wx-badge small { font-size: 14px; font-weight: 700; opacity: 0.9; max-width: 320px; }
+@keyframes wxIn { 0% { transform: translateX(-50%) translateY(-20px) scale(0.8); opacity: 0; } 15% { transform: translateX(-50%) scale(1.05); opacity: 1; } 25% { transform: translateX(-50%); } 85% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ajustes */
+.set { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #e3ecf8; font-weight: 800; }
+.set input[type=range] { flex: 0 1 200px; accent-color: var(--accent); }
+.seg { display: inline-flex; background: #e3ecf8; border-radius: 12px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; border-radius: 9px; padding: 7px 11px; font: inherit; font-weight: 800; font-size: 13px; color: var(--ink-2); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.seg button.on { background: #fff; color: var(--ink); box-shadow: 0 2px 6px rgba(15, 35, 64, 0.18); }
+.tips.small { font-size: 13px; margin: 10px 0 4px; }
+#settings .panel { width: min(500px, 100%); }
+
+/* vestuario */
+#locker, #settings, #modeScreen { background: rgba(8, 18, 38, 0.3); }
+.skins { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 8px; }
+.skin { border: 2px solid transparent; border-radius: 14px; padding: 8px 6px; background: #f1f5fb; font: inherit; cursor: pointer; display: grid; justify-items: center; gap: 4px; color: var(--ink); transition: transform 0.12s; }
+.skin:hover:not(:disabled) { transform: translateY(-3px); }
+.skin .sw { width: 56px; height: 56px; border-radius: 50%; box-shadow: inset 0 -4px 8px rgba(0, 0, 0, 0.2), 0 3px 8px rgba(15, 35, 64, 0.2); }
+.skin b { font-size: 13px; }
+.skin small { font-size: 11px; font-weight: 800; color: var(--ink-2); }
+.skin.on { border-color: var(--accent); background: #fff1e8; }
+.skin.on small { color: var(--accent); }
+.skin.locked .sw { filter: grayscale(0.6) brightness(0.9); }
+.skin:disabled { opacity: 0.55; cursor: default; }
+
+/* partida: práctica, avisos de cámara, fantasma, monedas ganadas */
+.practice-card { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 22px; border-radius: 20px; background: rgba(255, 255, 255, 0.94); box-shadow: 0 14px 40px rgba(8, 18, 38, 0.35); max-width: min(560px, 90vw); animation: pop 0.45s; }
+.pc-icon { font-size: 38px; }
+.pc-text { font-size: clamp(17px, 2.4vw, 23px); font-weight: 900; line-height: 1.2; }
+.camhint { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); padding: 7px 14px; border-radius: 12px; background: rgba(255, 196, 0, 0.92); color: #3a2a00; font-weight: 800; font-size: 14px; white-space: nowrap; }
+.rdot.ghost { background: rgba(255, 255, 255, 0.55); border-style: dashed; z-index: 0; }
+.earned { text-align: center; font-weight: 900; color: #8a5d00; background: #fff4c2; padding: 8px; border-radius: 10px; }
+.first-time { display: block; margin-top: 6px; color: var(--ink); font-weight: 700; }
+.btn.inline { display: inline-block; width: auto; margin: 0 0 0 6px; padding: 5px 10px; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .skins { grid-template-columns: repeat(3, 1fr); }
+  .grid4 { grid-template-columns: repeat(2, 1fr); }
+  .set { flex-wrap: wrap; }
+  .wx-chip { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo span, .splash-sub, .tap, .tap::before, .tap::after, #splash::before, .menu-panel::before, .menu-panel > *, .ticker-track, .btn.primary::after, .wx-badge { animation: none !important; }
+}

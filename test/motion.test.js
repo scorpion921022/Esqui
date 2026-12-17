@@ -90,3 +90,34 @@ test('un salto se detecta una sola vez', () => {
   for (const d of seq) { t += 0.05; m.update(pose({ drop: d }), ASPECT, t); }
   assert.equal(m.jumps, 2);
 });
+
+test('estirarse (suben los hombros pero no las caderas) no es un salto', () => {
+  let { m, t } = calibrated();
+  t = hold(m, t, {}, 0.6);
+  // hombros arriba con las caderas quietas: torso más largo
+  const stretch = d => { const lm = pose(); lm[11] = { ...lm[11], y: lm[11].y + d }; lm[12] = { ...lm[12], y: lm[12].y + d }; return lm; };
+  for (const d of [0, -0.04, -0.1, -0.12, -0.12, -0.06, 0, 0]) { t += 0.05; m.update(stretch(d), ASPECT, t); }
+  assert.equal(m.jumps, 0);
+});
+
+test('el rango de cada persona: quien se inclina poco también gira del todo', () => {
+  let { m, t } = calibrated();
+  m.sensitivity = 1;
+  t = hold(m, t, { lean: 0.12, tilt: 0.05 });
+  const before = m.steer;
+  t = hold(m, t, { lean: -0.12, tilt: -0.05 });
+  m.applyRange();
+  t = hold(m, t, { lean: 0.12, tilt: 0.05 });
+  assert.ok(m.steer > before + 0.2 && m.steer > 0.9, `antes=${before} después=${m.steer}`);
+});
+
+test('modo sentado: levantar los dos brazos es saltar', () => {
+  const m = new MotionController();
+  m.seated = true;
+  let t = 0;
+  for (let i = 0; i < 40 && !m.calibrated; i++) { t += 0.05; m.update(pose(), ASPECT, t); }
+  t = hold(m, t, {}, 0.6);
+  const arms = up => { const lm = pose(); lm[0] = { x: 0.5, y: 0.35, visibility: 0.99 }; const y = up ? 0.2 : 0.7; lm[15] = { x: 0.6, y, visibility: 0.99 }; lm[16] = { x: 0.4, y, visibility: 0.99 }; return lm; };
+  for (const u of [0, 0, 1, 1, 1, 0, 0]) { t += 0.05; m.update(arms(u), ASPECT, t); }
+  assert.equal(m.jumps, 1);
+});

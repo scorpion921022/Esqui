@@ -44,3 +44,12 @@ test('un jugador: se queda con la persona más cercana', () => {
 test('sin personas no se asigna a nadie', () => {
   assert.deepEqual(assignBodies([], 2, [null, null]), [null, null]);
 });
+
+test('al acercarse o cruzarse un momento, cada uno sigue siendo el mismo jugador', () => {
+  const last = [null, null];
+  assignBodies([body(0.3), body(0.7)], 2, last);         // J1 en x=0.7, J2 en x=0.3
+  assignBodies([body(0.45), body(0.55)], 2, last);
+  const out = assignBodies([body(0.52), body(0.49)], 2, last);  // se cruzan un poco
+  assert.equal(out[0].tag, 0.52);
+  assert.equal(out[1].tag, 0.49);
+});

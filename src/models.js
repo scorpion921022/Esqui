@@ -238,10 +238,20 @@ export function makeShieldBubble() {
 
 // ------------------------------------------------------------------ esquiador
 // Personaje propio, con dos combinaciones de colores (jugador 1 y jugador 2).
+// Trajes: los dos primeros son gratis; el resto se compran con las monedas que se van juntando
 export const SKIN = [
-  { jacket: 0x18b3a6, jacket2: 0x0e8a80, pants: 0x1d2b5a, helmet: 0xffd21f, ski: 0xe23a3a, scarf: 0xff6a2b, pack: 0xff6a2b, visor: 0xff7a1a },
-  { jacket: 0x8a4dff, jacket2: 0x6a32d6, pants: 0x2a2a35, helmet: 0xff5aa5, ski: 0x2bb6ff, scarf: 0x4cdc6a, pack: 0x2bb6ff, visor: 0x3ad3ff },
+  { id: 'turquesa', es: 'Turquesa', en: 'Teal', price: 0, jacket: 0x18b3a6, jacket2: 0x0e8a80, pants: 0x1d2b5a, helmet: 0xffd21f, ski: 0xe23a3a, scarf: 0xff6a2b, pack: 0xff6a2b, visor: 0xff7a1a },
+  { id: 'morado', es: 'Morado', en: 'Purple', price: 0, jacket: 0x8a4dff, jacket2: 0x6a32d6, pants: 0x2a2a35, helmet: 0xff5aa5, ski: 0x2bb6ff, scarf: 0x4cdc6a, pack: 0x2bb6ff, visor: 0x3ad3ff },
+  { id: 'fuego', es: 'Fuego', en: 'Fire', price: 150, jacket: 0xe8321e, jacket2: 0x1b1b1f, pants: 0x1b1b1f, helmet: 0x1b1b1f, ski: 0xffb020, scarf: 0xffb020, pack: 0x1b1b1f, visor: 0xff5a1a },
+  { id: 'retro', es: 'Retro 80', en: 'Retro 80s', price: 300, jacket: 0xff7a00, jacket2: 0x00b3c7, pants: 0x6a3d9a, helmet: 0xffffff, ski: 0xff2d8a, scarf: 0x00b3c7, pack: 0xffd400, visor: 0xff2d8a },
+  { id: 'bosque', es: 'Bosque', en: 'Forest', price: 300, jacket: 0x3f6b2a, jacket2: 0x2a4a1c, pants: 0x5a4632, helmet: 0x6b7f3a, ski: 0x8a5a2b, scarf: 0xd9a441, pack: 0x5a4632, visor: 0xd9a441 },
+  { id: 'hielo', es: 'Hielo', en: 'Ice', price: 450, jacket: 0xeaf6ff, jacket2: 0x7fd8ff, pants: 0xb8dcf5, helmet: 0x7fd8ff, ski: 0xffffff, scarf: 0x7fd8ff, pack: 0x9ad0f0, visor: 0x40c8ff },
+  { id: 'panda', es: 'Panda', en: 'Panda', price: 500, jacket: 0xf4f4f4, jacket2: 0x161616, pants: 0x161616, helmet: 0x161616, ski: 0xf4f4f4, scarf: 0x161616, pack: 0x161616, visor: 0x9a9a9a },
+  { id: 'neon', es: 'Neón', en: 'Neon', price: 650, jacket: 0x121218, jacket2: 0x39ff14, pants: 0x121218, helmet: 0x39ff14, ski: 0xff2bd6, scarf: 0xff2bd6, pack: 0x39ff14, visor: 0x39ff14 },
+  { id: 'rosa', es: 'Algodón de azúcar', en: 'Cotton candy', price: 800, jacket: 0xff9ad5, jacket2: 0x9ad8ff, pants: 0xfff1a8, helmet: 0x9ad8ff, ski: 0xff9ad5, scarf: 0xfff1a8, pack: 0x9ad8ff, visor: 0xff5ab8 },
+  { id: 'oro', es: 'Campeón de oro', en: 'Gold champion', price: 1200, jacket: 0xffc928, jacket2: 0xffffff, pants: 0xffffff, helmet: 0xffc928, ski: 0x1b1b1f, scarf: 0xffffff, pack: 0xd9a400, visor: 0x1b1b1f },
 ];
+
 
 export function makeSkier(skinIndex = 0) {
   const S = SKIN[skinIndex] || SKIN[0];

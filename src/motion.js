@@ -8,7 +8,32 @@
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const vis = p => (p.visibility ?? 1);
 
-// Índices de MediaPipe Pose: 11/12 hombro izq./der., 23/24 cadera izq./der. (del jugador)
+// Filtro "One Euro": suaviza mucho cuando la señal está quieta (sin temblor) y poco cuando cambia
+// rápido (sin retraso). minCutoff en Hz; beta: cuánto se abre con la velocidad.
+export class OneEuro {
+  constructor(minCutoff = 1, beta = 0.5, dCutoff = 1.2) { Object.assign(this, { minCutoff, beta, dCutoff }); this.x = null; this.dx = 0; this.t = 0; }
+  static a(cutoff, dt) { const tau = 1 / (2 * Math.PI * cutoff); return 1 / (1 + tau / dt); }
+  filter(x, t) {
+    if (this.x == null) { this.x = x; this.t = t; return x; }
+    const dt = clamp(t - this.t, 1e-3, 0.5);
+    this.t = t;
+    const d = (x - this.x) / dt;
+    this.dx += (d - this.dx) * OneEuro.a(this.dCutoff, dt);
+    this.x += (x - this.x) * OneEuro.a(this.minCutoff + this.beta * Math.abs(this.dx), dt);
+    return this.x;
+  }
+  reset() { this.x = null; this.dx = 0; }
+}
+
+// Ángulo en la rodilla (grados): 180 = pierna estirada
+function kneeAngle(h, k, a, X) {
+  const v1x = X(h) - X(k), v1y = h.y - k.y, v2x = X(a) - X(k), v2y = a.y - k.y;
+  const c = (v1x * v2x + v1y * v2y) / (Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1);
+  return Math.acos(clamp(c, -1, 1)) * 180 / Math.PI;
+}
+
+// Índices de MediaPipe Pose: 0 nariz, 11/12 hombros, 15/16 muñecas, 23/24 caderas, 25/26 rodillas,
+// 27/28 tobillos (izq./der. del jugador)
 export function extract(lm, aspect = 4 / 3) {
   if (!lm) return null;
   const ls = lm[11], rs = lm[12];
@@ -26,12 +51,20 @@ export function extract(lm, aspect = 4 / 3) {
     // ángulo del torso: > 0 si los hombros quedan a la derecha (del jugador) de las caderas
     if (hy - sy > sw * 0.5) hips = { hx, hy, lean: Math.atan2(-(sx - hx), hy - sy) };
   }
-  return { sx, sy, sw, tilt, hips };
+  // rodillas (si se ven piernas enteras)
+  let knee = null;
+  const ok = i => lm[i] && vis(lm[i]) > 0.6 && lm[i].y < 1.0;
+  if (hips && ok(25) && ok(26) && ok(27) && ok(28)) knee = (kneeAngle(lh, lm[25], lm[27], X) + kneeAngle(rh, lm[26], lm[28], X)) / 2;
+  // brazos arriba: las dos muñecas por encima de la cabeza
+  const nose = lm[0];
+  const armsUp = !!(nose && lm[15] && lm[16] && vis(lm[15]) > 0.5 && vis(lm[16]) > 0.5 && lm[15].y < nose.y - 0.15 * sw && lm[16].y < nose.y - 0.15 * sw);
+  return { sx, sy, sw, tilt, hips, knee, armsUp };
 }
 
 export class MotionController {
   constructor() {
     this.sensitivity = 1.3;
+    this.seated = false;
     this.reset();
   }
 
@@ -40,6 +73,7 @@ export class MotionController {
     this.samples = [];
     this.progress = 0;
     this.steer = 0;
+    this.steerVel = 0;
     this.tuck = 0;
     this.jumps = 0;
     this.sw = 0;
@@ -48,16 +82,36 @@ export class MotionController {
     this.cool = 0;
     this.seenAt = -1e9;
     this.hipsVisible = false;
-    this.debug = { lean: 0, tilt: 0, shift: 0, drop: 0, vy: 0 };
+    this.armsWereUp = false;
+    this.noise = 0.4;                      // ruido típico de la velocidad vertical (para el umbral del salto)
+    this.range = { l: 1, r: 1 };           // cuánto se inclina esta persona (se mide en la calibración)
+    this.peak = { l: 0, r: 0 };
+    this.rangeSet = false;
+    this.fSteer = new OneEuro(1.0, 1.2);
+    this.fTuck = new OneEuro(1.2, 0.8);
+    this.debug = { lean: 0, tilt: 0, shift: 0, drop: 0, vy: 0, raw: 0 };
   }
 
   startCalibration() {
-    const s = this.sensitivity;
+    const s = this.sensitivity, seated = this.seated;
     this.reset();
-    this.sensitivity = s;
+    this.sensitivity = s; this.seated = seated;
   }
 
   get calibrated() { return !!this.calib; }
+
+  // Rango de cada persona: se toma lo máximo que se inclinó a cada lado durante la calibración.
+  // Así quien se inclina poco gira igual de fácil que quien se inclina mucho.
+  applyRange() {
+    for (const k of ['l', 'r']) this.range[k] = this.peak[k] > 0.25 ? clamp(this.peak[k] * 0.75, 0.3, 1.6) : 1;
+    this.rangeSet = true;
+  }
+
+  // Giro para el cuadro de juego actual: entre dos detecciones se sigue la tendencia (máx. 60 ms)
+  sample(t) {
+    const ahead = clamp(t - this.lastT, 0, 0.06);
+    return clamp(this.steer + this.steerVel * ahead, -1, 1);
+  }
 
   // lm: landmarks de un cuadro (o null); aspect: ancho/alto del vídeo; t: segundos
   update(lm, aspect, t) {
@@ -73,43 +127,80 @@ export class MotionController {
     this.sw = this.sw ? this.sw + (f.sw - this.sw) * 0.25 : f.sw;
     const sw = this.sw;
 
-    // ---- giro
+    // ---- giro (sin sensibilidad ni rango todavía)
     const tiltTerm = (f.tilt - c.tilt) / 0.30;               // ~17° de hombros
-    const shiftTerm = -(f.sx - c.sx) / (sw * 1.1);           // un paso a un lado
+    const shiftTerm = this.seated ? 0 : -(f.sx - c.sx) / (sw * 1.1);   // un paso a un lado
     let raw;
     if (f.hips && c.lean != null) {
       const leanTerm = (f.hips.lean - c.lean) / 0.22;        // ~13° de torso
-      raw = 0.45 * leanTerm + 0.3 * tiltTerm + 0.35 * shiftTerm;
+      raw = this.seated ? 0.6 * leanTerm + 0.55 * tiltTerm : 0.45 * leanTerm + 0.3 * tiltTerm + 0.35 * shiftTerm;
       this.debug.lean = leanTerm;
     } else {
-      raw = 0.6 * tiltTerm + 0.5 * shiftTerm;
+      raw = this.seated ? 1.0 * tiltTerm : 0.6 * tiltTerm + 0.5 * shiftTerm;
       this.debug.lean = 0;
     }
-    raw *= this.sensitivity;
+    raw = this.fSteer.filter(raw, t);
+    this.debug.raw = raw;
+    if (raw < 0) this.peak.l = Math.max(this.peak.l, -raw); else this.peak.r = Math.max(this.peak.r, raw);
+    // si en el juego se inclina mucho más que en la calibración, el rango crece (nunca se vuelve hipersensible)
+    if (this.rangeSet) { const k = raw < 0 ? 'l' : 'r'; this.range[k] = Math.max(this.range[k], Math.abs(raw) * 0.6); }
+    let st = raw / (raw < 0 ? this.range.l : this.range.r) * this.sensitivity;
     const dead = 0.08;
-    raw = Math.sign(raw) * Math.max(0, Math.abs(raw) - dead) / (1 - dead);
-    raw = clamp(raw, -1, 1);
-    this.steer += (raw - this.steer) * Math.min(1, dt / 0.09);
+    st = Math.sign(st) * Math.max(0, Math.abs(st) - dead) / (1 - dead);
+    st = clamp(st, -1, 1);
+    this.steerVel = clamp((st - this.steer) / dt, -12, 12) * 0.5;
+    this.steer = st;
     this.debug.tilt = tiltTerm; this.debug.shift = shiftTerm;
 
-    // ---- agacharse
+    // El centro se reajusta muy despacio si el jugador se desplaza sin querer (solo cerca del centro)
+    if (Math.abs(st) < 0.12) {
+      const k = Math.min(1, dt / 8);
+      c.sx += (f.sx - c.sx) * k; c.tilt += (f.tilt - c.tilt) * k;
+      if (f.hips && c.lean != null) c.lean += (f.hips.lean - c.lean) * k;
+    }
+
+    // ---- agacharse: bajan las caderas (rodillas dobladas) y los hombros
     const drop = (f.sy - c.sy) / sw;                         // > 0: hombros más bajos
-    const tuckRaw = clamp((drop - 0.3) / 0.6, 0, 1);
-    this.tuck += (tuckRaw - this.tuck) * Math.min(1, dt / 0.12);
+    let tuckRaw;
+    const shoulderTerm = clamp((drop - 0.3) / 0.6, 0, 1);
+    if (this.seated) tuckRaw = clamp((drop - 0.25) / 0.5, 0, 1);
+    else if (f.hips && c.hy != null) {
+      const hipDrop = (f.hips.hy - c.hy) / sw;
+      const hipTerm = clamp((hipDrop - 0.12) / 0.3, 0, 1);
+      const kneeTerm = f.knee != null && c.knee != null ? clamp((c.knee - f.knee - 15) / 35, 0, 1) : 0;
+      tuckRaw = Math.max(clamp(0.75 * hipTerm + 0.45 * shoulderTerm, 0, 1), kneeTerm);
+      this.debug.hipDrop = hipDrop;
+    } else tuckRaw = shoulderTerm;
+    this.tuck = clamp(this.fTuck.filter(tuckRaw, t), 0, 1);
     this.debug.drop = drop;
 
-    // ---- salto: subida rápida por encima de la altura normal
-    let vy = 0;
-    if (this.last) vy = -(f.sy - this.last.sy) / dt / sw;   // anchos de hombro por segundo, hacia arriba
-    const height = -drop;
-    if (vy > 1.8 && height > 0.25 && t >= this.cool) {
-      this.jumps++;
-      this.cool = t + 0.6;
+    // ---- salto
+    let vy = 0, hvy = 0;
+    if (this.last) {
+      vy = -(f.sy - this.last.sy) / dt / sw;                 // anchos de hombro por segundo, hacia arriba
+      if (f.hips && this.last.hips) hvy = -(f.hips.hy - this.last.hips.hy) / dt / sw;
+    }
+    if (this.seated) {
+      // sentado: se "salta" levantando los dos brazos por encima de la cabeza
+      if (f.armsUp && !this.armsWereUp && t >= this.cool) { this.jumps++; this.cool = t + 0.6; }
+      this.armsWereUp = f.armsUp;
+    } else {
+      const height = -drop;
+      const thr = Math.max(1.6, this.noise * 3.5);           // el umbral se adapta a lo que "tiembla" cada persona
+      const hipsUp = !(f.hips && c.hy != null) || (hvy > thr * 0.6 && (c.hy - f.hips.hy) / sw > 0.08);
+      if (vy > thr && height > 0.22 && hipsUp && t >= this.cool) {
+        this.jumps++;
+        this.cool = t + 0.6;
+      } else if (Math.abs(drop) < 0.3) this.noise += (Math.abs(vy) - this.noise) * Math.min(1, dt / 1.5);
     }
     this.debug.vy = vy;
 
     // La altura normal se adapta despacio (si el jugador se acerca o se aleja un poco)
-    if (Math.abs(drop) < 0.2 && Math.abs(vy) < 0.6) c.sy += (f.sy - c.sy) * Math.min(1, dt / 5);
+    if (Math.abs(drop) < 0.2 && Math.abs(vy) < 0.6) {
+      const k = Math.min(1, dt / 5);
+      c.sy += (f.sy - c.sy) * k;
+      if (f.hips && c.hy != null) c.hy += (f.hips.hy - c.hy) * k;
+    }
 
     this.last = f;
     return true;
@@ -129,9 +220,13 @@ export class MotionController {
     if (this.progress >= 1 && s.length >= 8) {
       const avg = k => s.reduce((a, x) => a + x[k], 0) / s.length;
       const withHips = s.filter(x => x.hips);
+      const withKnee = s.filter(x => x.knee != null);
+      const hipsOk = withHips.length > s.length / 2;
       this.calib = {
         sx: avg('sx'), sy: avg('sy'), sw: avg('sw'), tilt: avg('tilt'),
-        lean: withHips.length > s.length / 2 ? withHips.reduce((a, x) => a + x.hips.lean, 0) / withHips.length : null,
+        lean: hipsOk ? withHips.reduce((a, x) => a + x.hips.lean, 0) / withHips.length : null,
+        hy: hipsOk ? withHips.reduce((a, x) => a + x.hips.hy, 0) / withHips.length : null,
+        knee: withKnee.length > s.length / 2 ? withKnee.reduce((a, x) => a + x.knee, 0) / withKnee.length : null,
       };
       this.sw = this.calib.sw;
       this.lastT = t;
@@ -165,7 +260,14 @@ export function assignBodies(people, n, last) {
     return out;
   }
   if (items.length >= 2) {
-    const [p, q] = items.sort((a, b) => b.w - a.w).slice(0, 2).sort((a, b) => b.x - a.x);
+    let [p, q] = items.sort((a, b) => b.w - a.w).slice(0, 2).sort((a, b) => b.x - a.x);
+    // Si ya sabemos dónde estaba cada uno, se mantiene la identidad aunque se acerquen o se crucen un
+    // momento (se elige el reparto que menos los mueve). Si no, el de la izquierda de la pantalla es J1.
+    if (last[0] != null && last[1] != null) {
+      const keep = Math.abs(p.x - last[0]) + Math.abs(q.x - last[1]);
+      const swap = Math.abs(q.x - last[0]) + Math.abs(p.x - last[1]);
+      if (swap < keep) [p, q] = [q, p];
+    }
     out[0] = p.lm; out[1] = q.lm; last[0] = p.x; last[1] = q.x;
     return out;
   }

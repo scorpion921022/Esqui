@@ -3,19 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#3f7fd6">
+<meta name="theme-color" content="#0f2340">
+<meta name="description" content="Juego de esquí que se controla con el cuerpo delante de la cámara.">
 <title>Esquí — inclina el cuerpo</title>
 <link rel="icon" href="favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-screen="menu">
+<body data-screen="splash">
 <canvas id="scene"></canvas>
+<canvas id="frontSnow" aria-hidden="true"></canvas>
 
 <!-- Marcadores (uno por jugador; se crean desde el código) -->
 <div id="hud" hidden>
   <div id="views"></div>
   <button id="btnPause" class="icon-btn" aria-label="Pausa">❚❚</button>
   <div id="pip" class="pip" hidden title="Ocultar cámara (C)"><div class="cam"></div><canvas></canvas></div>
+  <div id="practiceCard" class="practice-card" hidden><span class="pc-icon"></span><b class="pc-text"></b></div>
 </div>
 
 <template id="viewTpl">
@@ -24,9 +30,9 @@
     <div class="flash"></div>
     <div class="hud-top">
       <div class="tag"></div>
-      <div class="stat big"><b data-k="score">0</b><small>puntos</small></div>
-      <div class="stat"><b data-k="dist">0</b><small>metros</small></div>
-      <div class="stat coin"><b data-k="coins">0</b><small>monedas</small></div>
+      <div class="stat big"><b data-k="score">0</b><small data-i18n="hud.points">puntos</small></div>
+      <div class="stat"><b data-k="dist">0</b><small data-i18n="hud.meters">metros</small></div>
+      <div class="stat coin"><b data-k="coins">0</b><small data-i18n="hud.coins">monedas</small></div>
       <div class="stat speed"><b data-k="speed">0</b><small>km/h</small></div>
       <div class="lives" data-k="lives"></div>
     </div>
@@ -35,16 +41,17 @@
       <div class="rplace"></div>
       <div class="rleft"></div>
     </div>
-    <div class="racebar" hidden><div class="rtrack"><i class="rflag">🏁</i><b class="rdot d1"></b><b class="rdot d2"></b></div></div>
+    <div class="racebar" hidden><div class="rtrack"><i class="rflag">🏁</i><b class="rdot ghost" hidden></b><b class="rdot d1"></b><b class="rdot d2"></b></div></div>
     <div class="powers"></div>
     <div class="combo"></div>
     <div class="toast"></div>
-    <div class="outmsg" hidden>FUERA<small>esperando al otro jugador…</small></div>
-    <div class="finishmsg" hidden><span class="fplace"></span><b class="ftime"></b><small>esperando al otro jugador…</small></div>
+    <div class="camhint" hidden></div>
+    <div class="outmsg" hidden><span data-i18n="hud.out">FUERA</span><small data-i18n="hud.wait">esperando al otro jugador…</small></div>
+    <div class="finishmsg" hidden><span class="fplace"></span><b class="ftime"></b><small data-i18n="hud.wait">esperando al otro jugador…</small></div>
     <div class="hud-bottom">
       <div class="lean">
         <div class="lean-track"><i class="mid"></i><div class="dot"></div></div>
-        <div class="lean-labels"><span>◀</span><span class="tuck">AGACHADO</span><span>▶</span></div>
+        <div class="lean-labels"><span>◀</span><span class="tuck" data-i18n="hud.tuck">AGACHADO</span><span>▶</span></div>
       </div>
     </div>
   </div>
@@ -52,58 +59,76 @@
 
 <section id="countdown" class="count" hidden></section>
 <div id="banner" class="banner"></div>
+<div id="wxBadge" class="wx-badge" hidden></div>
+
+<!-- Portada: se toca para empezar (así también se activa el sonido) -->
+<section id="splash" class="screen">
+  <div class="splash-inner">
+    <div class="splash-badge" data-i18n="splash.badge">📷 Se juega con todo el cuerpo</div>
+    <h1 class="logo" aria-label="Esquí"><span style="--i:0">E</span><span style="--i:1">s</span><span style="--i:2">q</span><span style="--i:3">u</span><span style="--i:4">í</span></h1>
+    <div class="splash-sub" data-i18n="splash.sub">inclínate · agáchate · salta</div>
+    <button id="btnStart" class="tap" data-i18n="splash.tap">Toca para empezar</button>
+  </div>
+</section>
 
 <!-- Menú -->
-<section id="menu" class="screen">
-  <div class="panel">
-    <div class="chip">📷 Se juega con todo el cuerpo · sin mando</div>
-    <h1 class="hero">Esquí<span>inclina el cuerpo</span></h1>
-    <p class="lead"><b>Inclínate</b> para girar, <b>agáchate</b> para volar pista abajo y <b>salta</b> troncos y rocas. Pisa los <b>turbos</b>, gira en el aire en las rampas y reta a un amigo a una <b>carrera hasta la meta</b>.</p>
+<section id="menu" class="screen" hidden>
+  <div class="panel menu-panel" id="menuPanel">
+    <div class="menu-top">
+      <div class="chip" data-i18n="menu.chip">📷 Se juega con todo el cuerpo · sin mando</div>
+      <div class="wallet">🪙 <b id="wallet">0</b></div>
+    </div>
+    <h1 class="hero">Esquí<span data-i18n="menu.sub">inclina el cuerpo</span></h1>
+    <div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker"></div></div>
+    <p class="lead" data-i18n="menu.lead"><b>Inclínate</b> para girar, <b>agáchate</b> para volar pista abajo y <b>salta</b> troncos y rocas. Pisa los <b>turbos</b>, gira en el aire y reta a un amigo… o a tu propio <b>fantasma</b>.</p>
     <div class="names">
-      <label class="name p1">Jugador 1 <input id="name1" maxlength="16" placeholder="Esquiador 1" autocomplete="off"></label>
-      <label class="name p2">Jugador 2 <input id="name2" maxlength="16" placeholder="Esquiador 2" autocomplete="off"></label>
+      <label class="name p1"><span data-i18n="menu.p1">Jugador 1</span> <input id="name1" maxlength="16" placeholder="Esquiador 1" autocomplete="off"></label>
+      <label class="name p2"><span data-i18n="menu.p2">Jugador 2</span> <input id="name2" maxlength="16" placeholder="Esquiador 2" autocomplete="off"></label>
     </div>
     <div class="modes">
-      <button id="btnCam1" class="btn primary">📷 1 jugador<small>con la cámara</small></button>
-      <button id="btnCam2" class="btn primary alt">👥 2 jugadores<small>misma cámara</small></button>
+      <button id="btnCam1" class="btn primary" data-i18n="menu.cam1">📷 1 jugador<small>con la cámara</small></button>
+      <button id="btnCam2" class="btn primary alt" data-i18n="menu.cam2">👥 2 jugadores<small>misma cámara</small></button>
     </div>
     <p id="camWarn" class="warn" hidden></p>
     <div class="modes">
-      <button id="btnKeys1" class="btn">⌨️ 1 jugador<small>teclado o táctil</small></button>
-      <button id="btnKeys2" class="btn">⌨️ 2 jugadores<small>WASD y flechas</small></button>
+      <button id="btnKeys1" class="btn" data-i18n="menu.keys1">⌨️ 1 jugador<small>teclado o táctil</small></button>
+      <button id="btnKeys2" class="btn" data-i18n="menu.keys2">⌨️ 2 jugadores<small>WASD y flechas</small></button>
+    </div>
+    <div class="grid4">
+      <button id="btnPractice" class="btn small tile" data-i18n="menu.practice">🎓<span>Práctica</span></button>
+      <button id="btnLocker" class="btn small tile" data-i18n="menu.locker">🎽<span>Vestuario</span></button>
+      <button id="btnTop" class="btn small tile" data-i18n="menu.top">🏆<span>Récords</span></button>
+      <button id="btnHelp" class="btn small tile" data-i18n="menu.help">❓<span>Cómo se juega</span></button>
     </div>
     <div class="row">
-      <button id="btnHelp" class="btn small">Cómo se juega</button>
-      <button id="btnTop" class="btn small">Récords</button>
+      <button id="btnSettings" class="btn small" data-i18n="menu.settings">⚙️ Ajustes</button>
+      <button id="btnFull" class="btn small" data-i18n="menu.full">⛶ Pantalla completa</button>
+      <button id="btnInstall" class="btn small" hidden data-i18n="menu.install">📲 Instalar</button>
     </div>
-    <div class="row toggles">
-      <button id="btnMusic" class="btn small"></button>
-      <button id="btnMute" class="btn small"></button>
-      <button id="btnQuality" class="btn small"></button>
+    <p class="best"><span data-i18n="menu.best">Tu mejor marca en este dispositivo:</span> <b id="best">0</b></p>
+  </div>
+  <div class="wx-chip" id="wxChip"></div>
+</section>
+
+<!-- Elegir modo y pista -->
+<section id="modeScreen" class="screen" hidden>
+  <div class="panel wide">
+    <h2 id="modeTitle">¿A qué jugamos?</h2>
+    <div class="mode-race">
+      <h3 data-i18n="mode.raceTitle">🏁 Carrera a la meta</h3>
+      <p class="lead" id="raceLead"></p>
+      <div id="trackList" class="tracks"></div>
     </div>
-    <p class="best">Tu mejor marca en este dispositivo: <b id="best">0</b></p>
+    <div class="mode-surv">
+      <h3 data-i18n="mode.survTitle">❤️ Supervivencia</h3>
+      <p class="lead" id="survLead"></p>
+      <button id="btnSurvival" class="btn" data-i18n="mode.survBtn">Jugar supervivencia</button>
+    </div>
+    <div class="row"><button id="btnModeBack" class="btn small" data-i18n="back">Volver</button></div>
   </div>
 </section>
 
 <!-- Calibración de la cámara -->
-<!-- 2 jugadores: elegir modo y pista -->
-<section id="modeScreen" class="screen" hidden>
-  <div class="panel wide">
-    <h2>2 jugadores: ¿a qué jugamos?</h2>
-    <div class="mode-race">
-      <h3>🏁 Carrera a la meta</h3>
-      <p class="lead">Sin vidas: caerse solo hace perder tiempo. Gana quien llega primero. Sin cohetes ni ventajas: solo <b>escudos</b> y <b>turbos</b>, siempre de dos en dos para que sea parejo. Cada pista es siempre igual, para batir los récords.</p>
-      <div id="trackList" class="tracks"></div>
-    </div>
-    <div class="mode-surv">
-      <h3>❤️ Supervivencia</h3>
-      <p class="lead">Pista sin fin y 3 vidas cada uno. Gana quien haga más puntos.</p>
-      <button id="btnSurvival" class="btn">Jugar supervivencia</button>
-    </div>
-    <div class="row"><button id="btnModeBack" class="btn small">Volver</button></div>
-  </div>
-</section>
-
 <section id="calib" class="screen" hidden>
   <div class="calib-wrap">
     <div class="cam-box">
@@ -117,19 +142,19 @@
       <ol class="steps" id="calibSteps"></ol>
       <div id="calibPlayers" class="calib-players"></div>
       <div id="tests" class="tests" hidden>
-        <p>Prueba los movimientos:</p>
+        <p data-i18n="calib.try">Prueba los movimientos (inclínate al máximo a cada lado):</p>
         <ul>
-          <li data-t="left">Inclínate a la izquierda</li>
-          <li data-t="right">Inclínate a la derecha</li>
-          <li data-t="tuck">Agáchate</li>
-          <li data-t="jump">Salta</li>
+          <li data-t="left" data-i18n="calib.left">Inclínate a la izquierda</li>
+          <li data-t="right" data-i18n="calib.right">Inclínate a la derecha</li>
+          <li data-t="tuck" data-i18n="calib.tuck">Agáchate</li>
+          <li data-t="jump" id="testJump">Salta</li>
         </ul>
       </div>
-      <label class="sens">Sensibilidad <input id="sens" type="range" min="0.7" max="2.2" step="0.1"></label>
+      <label class="sens"><span data-i18n="set.sens">Sensibilidad</span> <input id="sens" type="range" min="0.7" max="2.2" step="0.1"></label>
       <div class="row">
-        <button id="btnGo" class="btn primary" disabled>¡A esquiar!</button>
-        <button id="btnRecal" class="btn small">Recalibrar</button>
-        <button id="btnBack" class="btn small">Volver</button>
+        <button id="btnGo" class="btn primary" disabled data-i18n="calib.go">¡A esquiar!</button>
+        <button id="btnRecal" class="btn small" data-i18n="calib.recal">Recalibrar</button>
+        <button id="btnBack" class="btn small" data-i18n="back">Volver</button>
       </div>
       <p id="camInfo" class="info"></p>
     </div>
@@ -141,9 +166,9 @@
     <h2 id="pauseTitle">Pausa</h2>
     <p id="pauseMsg"></p>
     <div class="row">
-      <button id="btnResume" class="btn primary">Continuar</button>
-      <button id="btnRecal2" class="btn small">Recalibrar</button>
-      <button id="btnQuit" class="btn small">Salir</button>
+      <button id="btnResume" class="btn primary" data-i18n="pause.resume">Continuar</button>
+      <button id="btnRecal2" class="btn small" data-i18n="calib.recal">Recalibrar</button>
+      <button id="btnQuit" class="btn small" data-i18n="pause.quit">Salir</button>
     </div>
   </div>
 </section>
@@ -151,55 +176,91 @@
 <section id="over" class="screen" hidden>
   <div class="panel wide">
     <h2 id="overTitle">¡Fin de la bajada!</h2>
-    <div id="newBest" class="new-best" hidden>¡Nuevo récord personal!</div>
+    <div id="newBest" class="new-best" hidden></div>
     <div id="results" class="results"></div>
+    <p id="earned" class="earned" hidden></p>
     <h3 id="topTitle">Mejores marcas</h3>
     <ol id="topList" class="top"></ol>
     <div class="row">
-      <button id="btnAgain" class="btn primary">Otra vez</button>
-      <button id="btnMenu" class="btn small">Menú</button>
+      <button id="btnAgain" class="btn primary" data-i18n="over.again">Otra vez</button>
+      <button id="btnMenu" class="btn small" data-i18n="over.menu">Menú</button>
     </div>
   </div>
 </section>
 
 <section id="topScreen" class="screen" hidden>
   <div class="panel">
-    <h2>Récords</h2>
+    <h2 data-i18n="top.title">Récords</h2>
     <div id="topTabs" class="tabs"></div>
     <ol id="topList2" class="top"></ol>
-    <div class="row"><button id="btnTopBack" class="btn small">Volver</button></div>
+    <div class="row"><button id="btnTopBack" class="btn small" data-i18n="back">Volver</button></div>
+  </div>
+</section>
+
+<!-- Ajustes -->
+<section id="settings" class="screen" hidden>
+  <div class="panel">
+    <h2 data-i18n="set.title">Ajustes</h2>
+    <div class="set"><span data-i18n="set.lang">Idioma</span><div class="seg" data-set="lang"><button data-v="es">Español</button><button data-v="en">English</button></div></div>
+    <label class="set"><span data-i18n="set.music">Música</span><input id="volMusic" type="range" min="0" max="1" step="0.05"></label>
+    <label class="set"><span data-i18n="set.sfx">Efectos</span><input id="volSfx" type="range" min="0" max="1" step="0.05"></label>
+    <div class="set"><span data-i18n="set.quality">Gráficos</span><div class="seg" data-set="quality"><button data-v="low" data-i18n="set.low">Ligeros</button><button data-v="high" data-i18n="set.high">Altos</button></div></div>
+    <div class="set"><span data-i18n="set.detector">Detector</span><div class="seg" data-set="detector"><button data-v="lite" data-i18n="set.fast">Rápido</button><button data-v="full" data-i18n="set.precise">Preciso</button></div></div>
+    <div class="set"><span data-i18n="set.seated">Modo sentado</span><div class="seg" data-set="seated"><button data-v="0" data-i18n="no">No</button><button data-v="1" data-i18n="yes">Sí</button></div></div>
+    <div class="set"><span data-i18n="set.diff">Dificultad</span><div class="seg" data-set="difficulty"><button data-v="easy" data-i18n="set.easy">Fácil</button><button data-v="normal" data-i18n="set.normal">Normal</button><button data-v="hard" data-i18n="set.hard">Difícil</button></div></div>
+    <label class="set"><span data-i18n="set.sens">Sensibilidad</span><input id="sens2" type="range" min="0.7" max="2.2" step="0.1"></label>
+    <ul class="tips small" data-i18n="set.notes">
+      <li><b>Preciso</b>: detector más exacto pero más pesado (descarga 9 MB la primera vez). Para equipos potentes.</li>
+      <li><b>Modo sentado</b>: se gira inclinando el torso y se salta levantando los dos brazos.</li>
+      <li><b>Dificultad</b>: cambia la velocidad y los obstáculos en supervivencia (las carreras son iguales para todos).</li>
+    </ul>
+    <div class="row"><button id="btnSettingsBack" class="btn small" data-i18n="back">Volver</button></div>
+  </div>
+</section>
+
+<!-- Vestuario -->
+<section id="locker" class="screen" hidden>
+  <div class="panel wide">
+    <div class="menu-top"><h2 data-i18n="locker.title">Vestuario</h2><div class="wallet">🪙 <b id="wallet2">0</b></div></div>
+    <p class="lead" data-i18n="locker.lead">Junta monedas en cualquier partida y cámbialas por trajes nuevos.</p>
+    <div id="lockerTabs" class="tabs"></div>
+    <div id="skinGrid" class="skins"></div>
+    <div class="row"><button id="btnLockerBack" class="btn small" data-i18n="back">Volver</button></div>
   </div>
 </section>
 
 <section id="help" class="screen" hidden>
   <div class="panel wide">
-    <h2>Cómo se juega</h2>
-    <table class="moves">
-      <tr><th>Con el cuerpo</th><th>Teclado</th><th>Táctil</th><th>Efecto</th></tr>
-      <tr><td>Inclinarte a un lado (o dar un paso)</td><td>A D · ← →</td><td>Arrastra a los lados</td><td>Girar</td></tr>
-      <tr><td>Agacharte</td><td>S · ↓</td><td>Dos dedos</td><td>Más velocidad</td></tr>
-      <tr><td>Saltar</td><td>W / Espacio · ↑ / Intro</td><td>Desliza hacia arriba</td><td>Saltar troncos y rocas</td></tr>
-    </table>
-    <h3>Potenciadores</h3>
+    <div data-i18n="help.a">
+      <h2>Cómo se juega</h2>
+      <table class="moves">
+        <tr><th>Con el cuerpo</th><th>Teclado</th><th>Táctil</th><th>Efecto</th></tr>
+        <tr><td>Inclinarte a un lado (o dar un paso)</td><td>A D · ← →</td><td>Arrastra a los lados</td><td>Girar</td></tr>
+        <tr><td>Agacharte (dobla las rodillas)</td><td>S · ↓</td><td>Dos dedos</td><td>Más velocidad</td></tr>
+        <tr><td>Saltar (o levantar los brazos en modo sentado)</td><td>W / Espacio · ↑ / Intro</td><td>Desliza hacia arriba</td><td>Saltar troncos y rocas</td></tr>
+      </table>
+      <h3>Potenciadores (supervivencia)</h3>
+    </div>
     <div class="power-help" id="powerHelp"></div>
-    <h3>Dos jugadores</h3>
-    <ul class="tips">
-      <li><b>Carrera a la meta</b>: 4 pistas (Verde 800 m, Azul 1500 m, Roja 2500 m y Negra 4000 m). Sin vidas: caerse solo hace perder tiempo. Solo hay escudos y turbos, siempre por parejas (uno para cada uno). Se guardan los mejores tiempos de cada pista.</li>
-      <li><b>Supervivencia</b>: pista sin fin y 3 vidas cada uno; gana quien haga más puntos.</li>
-      <li><b>Con la cámara</b>: los dos delante de la misma cámara, a unos 3 metros y separados. Quien se ve a la <b>izquierda</b> de la pantalla es el jugador 1 (turquesa); a la <b>derecha</b>, el jugador 2 (morado).</li>
-      <li><b>Con teclado</b>: jugador 1 con <b>W A S D</b>, jugador 2 con las <b>flechas</b>.</li>
-      <li>Bajan por la misma pista: las monedas que coge uno ya no están para el otro. Gana quien tenga más puntos al final.</li>
-    </ul>
-    <h3>Consejos</h3>
-    <ul class="tips">
-      <li>Pisa las placas de <b>flechas azules</b>: son <b>turbos</b> y te lanzan pista abajo.</li>
-      <li>Al salir de una <b>rampa</b> el esquiador gira 360° en el aire: aterriza bien y ganas puntos extra. Pasar rozando un obstáculo también suma.</li>
-      <li>Esquiva <b>árboles</b> y <b>muñecos de nieve</b>; <b>rocas</b> y <b>troncos</b> se pueden saltar.</li>
-      <li>Pasa entre las <b>banderas</b>: cada puerta seguida sube la racha (×2, ×3…). Las <b>rampas</b> te lanzan por los aires.</li>
-      <li>La música se acelera cuanto más lejos llegas. Si sales del encuadre, el juego se pausa solo.</li>
-      <li>P o Esc: pausa. C: mostrar u ocultar la cámara. El vídeo no sale de tu dispositivo.</li>
-    </ul>
-    <div class="row"><button id="btnHelpBack" class="btn small">Volver</button></div>
+    <div data-i18n="help.b">
+      <h3>Modos</h3>
+      <ul class="tips">
+        <li><b>Carrera a la meta</b> (1 o 2 jugadores): 4 pistas (Verde 800 m, Azul 1500 m, Roja 2500 m y Negra 4000 m). Sin vidas: caerse solo hace perder tiempo. Solo hay escudos y turbos, siempre por parejas. Tu mejor bajada aparece como un <b>fantasma</b> transparente para que intentes ganarle.</li>
+        <li><b>Supervivencia</b>: pista sin fin y 3 vidas; gana quien haga más puntos.</li>
+        <li><b>Práctica</b>: una pista corta que te enseña cada movimiento.</li>
+        <li><b>Clima</b>: cada partida sale un clima al azar: sol, amanecer, atardecer, nublado, nevada, niebla espesa, ventisca (el viento empuja) o noche con estrellas o aurora boreal (llevas linterna en el casco).</li>
+        <li><b>Dos jugadores con cámara</b>: a unos 3 metros y separados. Quien se ve a la <b>izquierda</b> de la pantalla es el jugador 1; a la <b>derecha</b>, el jugador 2. Con teclado: <b>W A S D</b> y <b>flechas</b>.</li>
+      </ul>
+      <h3>Consejos</h3>
+      <ul class="tips">
+        <li>Pisa las placas de <b>flechas azules</b>: son <b>turbos</b>.</li>
+        <li>Al salir de una <b>rampa</b> giras 360° en el aire: aterriza y ganas +75. Pasar rozando un obstáculo da +15.</li>
+        <li>Esquiva <b>árboles</b> y <b>muñecos de nieve</b>; <b>rocas</b> y <b>troncos</b> se pueden saltar. Pasa entre las <b>banderas</b> para subir la racha.</li>
+        <li>Con las monedas compras trajes en el <b>Vestuario</b>.</li>
+        <li>P o Esc: pausa. C: mostrar u ocultar la cámara. El vídeo no sale de tu dispositivo.</li>
+      </ul>
+    </div>
+    <div class="row"><button id="btnHelpBack" class="btn small" data-i18n="back">Volver</button></div>
   </div>
 </section>
 
