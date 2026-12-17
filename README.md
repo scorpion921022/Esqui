@@ -30,6 +30,14 @@ pantalla y bajan por la misma pista: las monedas que coge uno ya no están para 
 saltan los dos. Gana quien tenga más puntos cuando los dos se quedan sin vidas.
 También se puede jugar a dos con teclado: **W A S D** y **flechas**.
 
+### Carrera a la meta (2 jugadores)
+
+Al elegir 2 jugadores se puede escoger **Carrera a la meta** en una de cuatro pistas:
+Verde (800 m), Azul (1500 m), Roja (2500 m) y Negra (4000 m). Aquí no hay vidas: caerse solo hace
+perder tiempo. Gana quien cruce primero el arco de meta. Cada pista se genera siempre igual, así que
+los tiempos se pueden comparar. Los récords se guardan en el navegador y, si hay servidor, en una
+tabla de mejores tiempos por pista (`data/race.json`), visible en **Récords**.
+
 ### Música
 
 Generada en el navegador (sin archivos). Empieza con acordes suaves y va sumando bombo, bajo,
@@ -40,7 +48,9 @@ la pone a tope. Música y efectos se pueden apagar por separado en el menú.
 
 Sombras reales, cielo con sol, nubes, montañas en dos capas, bancos de nieve, huellas de los esquís
 y líneas de velocidad. En el menú se puede elegir **Gráficos: ligeros** (sin sombras) para equipos
-modestos; en teléfonos y tabletas viene así por defecto.
+modestos; en teléfonos y tabletas viene así por defecto. Con dos jugadores las sombras reales
+se apagan solas. El juego baja o sube la resolución por sí mismo si va lento, y dibuja cada
+esquiador, las monedas, las montañas y las nubes con muy pocas piezas para que vaya fluido.
 
 ## Cómo funciona
 

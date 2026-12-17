@@ -2,7 +2,7 @@
 // Coordenadas: cada cosa tiene "s" = metros recorridos pista abajo (z = -s). En cada vista se
 // desplaza el grupo de la pista para que el jugador de esa vista quede en z = 0.
 import * as THREE from 'three';
-import { geos, flatMat, gateGeo, coinGeo, coinMat, coinEdge, coinStar, coinStarMat, makeSkier, makePowerUp, makeShieldBubble, RAMP, POWER } from './models.js';
+import { geos, flatMat, gateGeo, part, merge, coinMerged, coinInstMat, makeFinish, makeSkier, makePowerUp, makeShieldBubble, RAMP, POWER } from './models.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -19,6 +19,18 @@ const JUMP_V = 7.8;
 const ROCKET_Y = 5.5;
 const PERIOD = 100;        // el bosque de los lados se repite cada 100 m
 export const MAX_LIVES = 3;
+
+// Pistas del modo carrera: siempre iguales (semilla fija), de más fácil a más difícil
+export const TRACKS = [
+  { id: 'verde', name: 'Verde', color: '#2fbf71', len: 800, seed: 1101, diff: 0.15 },
+  { id: 'azul', name: 'Azul', color: '#2b6ef2', len: 1500, seed: 2202, diff: 0.4 },
+  { id: 'roja', name: 'Roja', color: '#e23a3a', len: 2500, seed: 3303, diff: 0.65 },
+  { id: 'negra', name: 'Negra', color: '#1b1b22', len: 4000, seed: 4404, diff: 0.95 },
+];
+function mulberry32(a) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1);
 
 // Obstáculos: r = radio de choque; low = se puede saltar (con altura h)
 const OBST = {
@@ -38,11 +50,13 @@ export class Game {
     this.quality = quality;
     const mobile = matchMedia('(pointer: coarse)').matches;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.75));
+    this.maxRatio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.5);
+    this.ratio = this.maxRatio;
+    this.renderer.setPixelRatio(this.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    this.renderer.shadowMap.enabled = quality === 'high';
+    this.renderer.shadowMap.enabled = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
@@ -65,6 +79,19 @@ export class Game {
     this.addBorders();
     this.addParticles();
 
+    // Todas las monedas en una sola llamada de dibujo
+    this.coinInst = new THREE.InstancedMesh(coinMerged, coinInstMat, 400);
+    this.coinInst.count = 0;
+    this.coinInst.frustumCulled = false;
+    this.track.add(this.coinInst);
+    this.finish = makeFinish(TRACK * 2 + 2.6);
+    this.finish.visible = false;
+    this.track.add(this.finish);
+    this.world.updateMatrixWorld(true);   // la ladera no se mueve: su matriz se calcula una vez
+
+    this.rng = Math.random;
+    this.mode = 'survival';
+    this.trackDef = null;
     this.pools = {};
     this.entities = [];
     this.listeners = {};
@@ -80,11 +107,28 @@ export class Game {
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
   emit(ev, data) { for (const fn of this.listeners[ev] || []) fn(data); }
 
-  setQuality(q) {
-    this.quality = q;
-    this.renderer.shadowMap.enabled = q === 'high';
-    this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
-    for (const p of this.players) p.skier.shadow.visible = q !== 'high';
+  setQuality(q) { this.quality = q; this.applyShadows(); }
+
+  // Sombras reales solo con 1 jugador y gráficos altos (con 2 habría que calcularlas dos veces por cuadro)
+  applyShadows() {
+    const on = this.quality === 'high' && this.players.length === 1;
+    if (this.renderer.shadowMap.enabled !== on) {
+      this.renderer.shadowMap.enabled = on;
+      this.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => (m.needsUpdate = true)); });
+    }
+    for (const p of this.players) p.skier.shadow.visible = !on;
+  }
+
+  // Resolución adaptable: si el equipo no llega a ~45 fps se baja; si va sobrado se sube.
+  adapt(dt) {
+    this.ft = this.ft ? this.ft * 0.93 + dt * 1000 * 0.07 : 16;
+    this.adaptT = (this.adaptT || 0) + dt;
+    if (this.adaptT < 1.2) return;
+    this.adaptT = 0;
+    let r = this.ratio;
+    if (this.ft > 22 && r > 0.6) r = Math.max(0.6, r - 0.15);
+    else if (this.ft < 14.5 && r < this.maxRatio) r = Math.min(this.maxRatio, r + 0.1);
+    if (r !== this.ratio) { this.ratio = r; this.renderer.setPixelRatio(r); this.renderer.setSize(this.w, this.h, false); }
   }
 
   resize(w, h) {
@@ -150,17 +194,13 @@ export class Game {
     sky.renderOrder = -1;
     this.scene.add(sky);
 
-    // nubes bajas y lentas
+    // nubes bajas y lentas (cada nube es una sola pieza)
     this.clouds = new THREE.Group();
-    const cm = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, fog: false, transparent: true, opacity: 0.92 });
+    const cm = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false, transparent: true, opacity: 0.92 });
     for (let i = 0; i < 9; i++) {
-      const c = new THREE.Group();
-      for (let k = 0; k < 5; k++) {
-        const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(7, 13), 0), cm);
-        b.position.set(k * 9 - 18 + rand(-3, 3), rand(-2, 3), rand(-4, 4));
-        b.scale.y = 0.55;
-        c.add(b);
-      }
+      const parts = [];
+      for (let k = 0; k < 5; k++) parts.push(part(new THREE.IcosahedronGeometry(rand(7, 13), 0), 0xffffff, { x: k * 9 - 18 + rand(-3, 3), y: rand(-2, 3), z: rand(-4, 4), sy: 0.55 }));
+      const c = new THREE.Mesh(merge(parts), cm);
       c.position.set(rand(-320, 320), rand(70, 120), rand(-420, -300));
       this.clouds.add(c);
     }
@@ -168,23 +208,19 @@ export class Game {
   }
 
   addMountains() {
-    const g = new THREE.Group();
-    const layer = (n, dist, col, hMin, hMax, alpha) => {
-      const mat = new THREE.MeshLambertMaterial({ color: col, flatShading: true, fog: false });
-      const snow = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, fog: false });
+    // Dos cordilleras en una sola pieza (1 llamada de dibujo)
+    const parts = [];
+    const layer = (n, dist, col, hMin, hMax) => {
       for (let i = 0; i < n; i++) {
-        const h = rand(hMin, hMax), r = rand(55, 105);
-        const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mat);
-        m.position.set((i - n / 2) * (900 / n) + rand(-25, 25), h / 2 - 75, dist - rand(0, 60));
-        m.rotation.y = rand(0, 3);
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.38, h * 0.38, 7), snow);
-        cap.position.y = h * 0.31; cap.rotation.y = 0.2; m.add(cap);
-        g.add(m);
+        const h = rand(hMin, hMax), r = rand(55, 105), ry = rand(0, 3);
+        const x = (i - n / 2) * (900 / n) + rand(-25, 25), z = dist - rand(0, 60), y = h / 2 - 75;
+        parts.push(part(new THREE.ConeGeometry(r, h, 7), col, { x, y, z, ry }));
+        parts.push(part(new THREE.ConeGeometry(r * 0.38, h * 0.38, 7), 0xffffff, { x, y: y + h * 0.31, z, ry: ry + 0.2 }));
       }
     };
     layer(12, -520, 0xc3d3ea, 120, 200);
     layer(15, -440, 0x9fb5d4, 80, 150);
-    this.scene.add(g);
+    this.scene.add(new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false })));
   }
 
   addGround() {
@@ -329,6 +365,7 @@ export class Game {
       this.world.add(camera);
       this.players.push({ id: i, skier, camera, trail, shieldMesh });
     }
+    this.applyShadows();
     this.layout();
   }
 
@@ -339,7 +376,13 @@ export class Game {
       crashT: 0, invuln: 0, jumpBuf: 0, air: 0, tumble: 0, lives: MAX_LIVES, alive: true, coins: 0, points: 0,
       combo: 1, gates: 0, maxSpeed: 0, camX: 0, steerVis: 0, tuckVis: 0, shake: 0,
       power: { magnet: 0, rocket: 0, shield: 0, x2: 0, jump: 0 },
+      finished: false, finishTime: null, place: 0,
     }));
+    this.raceTime = 0;
+    this.finishedCount = 0;
+    this.firstFinishT = null;
+    this.gateFlip = false;
+    this.finish.visible = false;
     this.players.forEach(p => p.trail.reset());
     this.overT = 0;
     this.overSent = false;
@@ -350,11 +393,22 @@ export class Game {
   get tail() { let d = Infinity; for (const p of this.players) if (p.alive) d = Math.min(d, p.dist); return d === Infinity ? this.lead : d; }
   score(p) { return Math.floor(p.points); }
 
-  startRun(n = this.players.length) {
+  // opts: { mode: 'survival' | 'race', track: una de TRACKS }
+  startRun(n = this.players.length, opts = {}) {
+    this.mode = opts.mode || 'survival';
+    this.trackDef = this.mode === 'race' ? opts.track || TRACKS[0] : null;
+    this.rng = this.trackDef ? mulberry32(this.trackDef.seed) : Math.random;
     if (n !== this.players.length) this.setupPlayers(n);
+    this.state = 'countdown';            // antes de generar la pista (la primera fila depende del estado)
     this.resetRun();
     this.prefill();
-    this.state = 'countdown';
+  }
+
+  // Vuelta al menú: un esquiador bajando solo
+  idle() {
+    this.mode = 'survival'; this.trackDef = null; this.rng = Math.random;
+    this.setupPlayers(1); this.resetRun(); this.prefill();
+    this.state = 'idle';
   }
 
   go() { this.state = 'play'; for (const p of this.players) p.speed = 10; }
@@ -364,10 +418,7 @@ export class Game {
     const pool = (this.pools[type] ||= []);
     let mesh = pool.pop();
     if (!mesh) {
-      if (type === 'coin') {
-        mesh = new THREE.Mesh(coinGeo, coinMat);
-        mesh.add(new THREE.Mesh(coinEdge, coinMat), new THREE.Mesh(coinStar, coinStarMat));
-      } else if (type === 'gateR' || type === 'gateB') {
+      if (type === 'gateR' || type === 'gateB') {
         mesh = new THREE.Mesh(gateGeo(3.2, type === 'gateR' ? 0xe23a3a : 0x2b6ef2), flatMat);
       } else if (type.startsWith('pw_')) {
         mesh = makePowerUp(type.slice(3));
@@ -382,35 +433,46 @@ export class Game {
   }
 
   spawn(type, x, s, extra = {}) {
+    if (type === 'coin') {
+      const e = { type, x, s, y: extra.y ?? 1.0, mesh: null };
+      this.entities.push(e);
+      return e;
+    }
     const mesh = this.obtain(type);
     const e = { type, x, s, y: 0, mesh, passed: [false, false], onRamp: [false, false], ...extra };
     if (type === 'coin') e.y = extra.y ?? 1.0;
     if (type.startsWith('pw_')) e.y = 1.3;
-    if (type === 'tree') mesh.rotation.y = rand(0, 6);
-    if (type === 'tree' || type === 'snowman') mesh.scale.setScalar(rand(0.95, 1.15));
-    if (type === 'rock') mesh.rotation.y = rand(-0.4, 0.4);
+    if (type === 'tree') mesh.rotation.y = this.rr(0, 6);
+    if (type === 'tree' || type === 'snowman') mesh.scale.setScalar(this.rr(0.95, 1.15));
+    if (type === 'rock') mesh.rotation.y = this.rr(-0.4, 0.4);
     mesh.position.set(x, e.y, -s);
     this.entities.push(e);
     return e;
   }
 
-  despawn(e) { e.mesh.visible = false; this.pools[e.type].push(e.mesh); }
+  // Aleatorio con semilla: en el modo carrera cada pista es siempre igual
+  rr(a, b) { return a + this.rng() * (b - a); }
+  pk(a) { return a[Math.floor(this.rng() * a.length)]; }
+  shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  despawn(e) { if (!e.mesh) return; e.mesh.visible = false; this.pools[e.type].push(e.mesh); }
   clearEntities() { for (const e of this.entities) this.despawn(e); this.entities = []; }
 
   // Coloca una "fila" de cosas en s y devuelve los metros que ocupa
   spawnRow(s) {
-    const d = clamp(s / 2600, 0, 1);
+    const T = this.trackDef;
+    const d = T ? clamp(T.diff * (0.55 + 0.45 * s / T.len), 0, 1) : clamp(s / 2600, 0, 1);
     const early = s < 140 && this.state !== 'idle';
     if (s >= this.nextPowerAt && this.state !== 'idle') {
-      this.nextPowerAt = s + rand(260, 420);
-      let r = Math.random(), type = 'magnet';
+      this.nextPowerAt = s + this.rr(260, 420);
+      let r = this.rng(), type = 'magnet';
       for (const [t, w] of POWER_TYPES) { r -= w; if (r <= 0) { type = t; break; } }
-      const x = pick(LANES.slice(1, -1));
+      const x = this.pk(LANES.slice(1, -1));
       for (let k = 1; k <= 3; k++) this.spawn('coin', x, s - k * 3);
       this.spawn('pw_' + type, x, s);
       return 24;
     }
-    const r = Math.random();
+    const r = this.rng();
     const weights = [
       ['trees', 0.30], ['rocks', 0.15], ['log', s > 150 ? 0.10 : 0.02], ['coins', 0.20],
       ['gate', 0.12], ['ramp', s > 250 ? 0.07 : 0.0], ['mix', 0.06 + d * 0.12],
@@ -420,48 +482,48 @@ export class Game {
     for (const [k, w] of weights) { acc += w / total; if (r <= acc) { kind = k; break; } }
     if (early && (kind === 'mix' || kind === 'log')) kind = 'trees';
 
-    const freeWindow = () => { const w = Math.floor(rand(0, LANES.length - 1)); return [w, w + 1]; };
+    const freeWindow = () => { const w = Math.floor(this.rr(0, LANES.length - 1)); return [w, w + 1]; };
     const blockLanes = (n, types) => {
       const free = freeWindow();
-      const lanes = LANES.map((_, i) => i).filter(i => !free.includes(i)).sort(() => Math.random() - 0.5).slice(0, n);
-      for (const i of lanes) this.spawn(pick(types), LANES[i] + rand(-0.8, 0.8), s + rand(-3, 3));
+      const lanes = this.shuffle(LANES.map((_, i) => i).filter(i => !free.includes(i))).slice(0, n);
+      for (const i of lanes) this.spawn(this.pk(types), LANES[i] + this.rr(-0.8, 0.8), s + this.rr(-3, 3));
       return free;
     };
 
     switch (kind) {
       case 'trees': {
-        const n = early ? 1 : 1 + Math.floor(Math.random() * (1.6 + d * 2.6));
+        const n = early ? 1 : 1 + Math.floor(this.rng() * (1.6 + d * 2.6));
         const free = blockLanes(Math.min(n, 4), ['tree', 'tree', 'snowman']);
-        if (Math.random() < 0.5) for (let k = 0; k < 3; k++) this.spawn('coin', LANES[free[0]] + 1.75, s + k * 3);
-        return lerp(30, 17, d) + rand(0, 8);
+        if (this.rng() < 0.5) for (let k = 0; k < 3; k++) this.spawn('coin', LANES[free[0]] + 1.75, s + k * 3);
+        return lerp(30, 17, d) + this.rr(0, 8);
       }
       case 'rocks':
-        blockLanes(1 + Math.floor(Math.random() * (1 + d * 2)), ['rock']);
-        return lerp(26, 15, d) + rand(0, 6);
+        blockLanes(1 + Math.floor(this.rng() * (1 + d * 2)), ['rock']);
+        return lerp(26, 15, d) + this.rr(0, 6);
       case 'log': {
-        const x = pick([-7, -3.5, 0, 3.5, 7]);
+        const x = this.pk([-7, -3.5, 0, 3.5, 7]);
         this.spawn('log', x, s);
         this.spawn('coin', x, s + 0.5, { y: 2.2 });
-        if (d > 0.3 && Math.random() < 0.6) this.spawn('tree', x + (x > 0 ? -6 : 6), s + rand(-2, 2));
-        return lerp(28, 17, d) + rand(0, 6);
+        if (d > 0.3 && this.rng() < 0.6) this.spawn('tree', x + (x > 0 ? -6 : 6), s + this.rr(-2, 2));
+        return lerp(28, 17, d) + this.rr(0, 6);
       }
       case 'coins': {
-        const n = 6 + Math.floor(Math.random() * 4);
-        const x0 = rand(-8, 8), amp = rand(0, 4), ph = rand(0, 6);
+        const n = 6 + Math.floor(this.rng() * 4);
+        const x0 = this.rr(-8, 8), amp = this.rr(0, 4), ph = this.rr(0, 6);
         for (let k = 0; k < n; k++) this.spawn('coin', clamp(x0 + Math.sin(ph + k * 0.55) * amp, -11, 11), s + k * 3.2);
-        if (d > 0.2 && Math.random() < 0.5) this.spawn('rock', clamp(x0 + rand(5, 8) * (x0 > 0 ? -1 : 1), -11, 11), s + n * 1.6);
+        if (d > 0.2 && this.rng() < 0.5) this.spawn('rock', clamp(x0 + this.rr(5, 8) * (x0 > 0 ? -1 : 1), -11, 11), s + n * 1.6);
         return n * 3.2 + lerp(20, 12, d);
       }
       case 'gate': {
-        const x = rand(-7.5, 7.5);
+        const x = this.rr(-7.5, 7.5);
         this.gateFlip = !this.gateFlip;
         this.spawn(this.gateFlip ? 'gateR' : 'gateB', x, s, { hw: 3.2 });
         this.spawn('coin', x, s - 2.5);
-        if (d > 0.15) this.spawn(pick(['tree', 'rock']), clamp(x + (x > 0 ? -1 : 1) * rand(6.5, 9), -11.5, 11.5), s + rand(-2, 2));
-        return lerp(30, 20, d) + rand(0, 6);
+        if (d > 0.15) this.spawn(this.pk(['tree', 'rock']), clamp(x + (x > 0 ? -1 : 1) * this.rr(6.5, 9), -11.5, 11.5), s + this.rr(-2, 2));
+        return lerp(30, 20, d) + this.rr(0, 6);
       }
       case 'ramp': {
-        const x = rand(-6, 6);
+        const x = this.rr(-6, 6);
         this.spawn('ramp', x, s);
         for (let k = 0; k < 7; k++) {
           const ds = RAMP.L / 2 + 3 + k * 3.3, tt = ds / 22;
@@ -472,7 +534,7 @@ export class Game {
       default: { // obstáculos bajos y altos juntos
         const free = blockLanes(2 + Math.floor(d * 2), ['tree', 'rock', 'snowman', 'rock']);
         this.spawn('coin', LANES[free[1]], s + 1, { y: 1 });
-        return lerp(30, 18, d) + rand(0, 6);
+        return lerp(30, 18, d) + this.rr(0, 6);
       }
     }
   }
@@ -484,7 +546,16 @@ export class Game {
   }
 
   fillAhead() {
-    while (this.spawnCursor < this.lead + AHEAD) this.spawnCursor += this.spawnRow(this.spawnCursor);
+    while (this.spawnCursor < this.lead + AHEAD) {
+      if (this.trackDef && this.spawnCursor >= this.trackDef.len - 30) {
+        // fin de la pista: arco de meta y nada más
+        this.finish.position.set(0, 0, -this.trackDef.len);
+        this.finish.visible = true;
+        this.spawnCursor = Infinity;
+        break;
+      }
+      this.spawnCursor += this.spawnRow(this.spawnCursor);
+    }
   }
 
   // ------------------------------------------------------------ reglas
@@ -496,7 +567,7 @@ export class Game {
       this.emit('shieldBreak', { pid: p.id });
       return;
     }
-    p.lives--;
+    if (this.mode !== 'race') p.lives--;
     p.crashT = 1.3;
     p.tumble = 0;
     p.combo = 1;
@@ -504,7 +575,7 @@ export class Game {
     for (const k in p.power) p.power[k] = 0;
     this.emitSpray(p.x, 0.3, p.dist, 40, { spread: 1.6, up: 5, vs: p.speed * 0.4 });
     this.emit('crash', { pid: p.id, lives: p.lives });
-    if (p.lives <= 0) { p.alive = false; this.emit('out', { pid: p.id }); }
+    if (this.mode !== 'race' && p.lives <= 0) { p.alive = false; this.emit('out', { pid: p.id }); }
   }
 
   gain(p, pts) { p.points += pts * (p.power.x2 > 0 ? 2 : 1); }
@@ -531,6 +602,8 @@ export class Game {
     const running = st === 'play' || st === 'idle' || st === 'over';
     const n = this.players.length;
     const lead = this.lead;
+    const race = this.mode === 'race';
+    if (st === 'play' && race) this.raceTime += dt;
 
     for (const p of this.players) {
       let ctl = st === 'idle' ? this.autopilot(p) : (ctls[p.id] || {});
@@ -564,7 +637,8 @@ export class Game {
         const base = 17 + Math.min(18, p.dist / 110);
         let target = st === 'over' || p.crashT > 0 ? 0 : base * (1 + 0.45 * tuck) - Math.abs(steer) * 4;
         if (rocket) target = base * 1.5 + 8;
-        if (n > 1 && lead - p.dist > 25) target *= 1.1;        // el que va detrás recupera un poco
+        if (n > 1 && lead - p.dist > 25 && !race) target *= 1.1;   // el que va detrás recupera un poco
+        if (p.finished) target = Math.min(target, 8);               // pasada la meta, frena
         const rate = target > p.speed ? 4 + tuck * 3 + (rocket ? 10 : 0) : 7;
         p.speed += clamp(target - p.speed, -rate * dt, rate * dt);
       } else if (!p.alive) p.speed = Math.max(0, p.speed - 20 * dt);
@@ -591,6 +665,14 @@ export class Game {
       const ds = running ? p.speed * dt : 0;
       p.dist += ds;
       if (st === 'play' && p.alive) this.gain(p, ds);
+      if (race && st === 'play' && !p.finished && p.dist >= this.trackDef.len) {
+        const extra = (p.dist - this.trackDef.len) / Math.max(1, p.speed);
+        p.finished = true;
+        p.finishTime = Math.max(0, this.raceTime - extra);
+        p.place = ++this.finishedCount;
+        if (this.firstFinishT == null) this.firstFinishT = this.raceTime;
+        this.emit('finish', { pid: p.id, time: p.finishTime, place: p.place });
+      }
 
       // salto
       if (p.grounded && p.jumpBuf > 0 && p.crashT <= 0 && running && !rocket) {
@@ -635,20 +717,25 @@ export class Game {
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
       if (e.s < tail - BEHIND) { this.despawn(e); this.entities.splice(i, 1); continue; }
-      if (e.type === 'coin') e.mesh.rotation.y += dt * 4;
-      else if (e.type.startsWith('pw_')) {
+      if (e.type.startsWith('pw_')) {
         e.mesh.position.y = e.y + Math.sin(this.time * 3 + e.s) * 0.2;
         e.mesh.userData.ring.rotation.y += dt * 2;
         e.mesh.userData.ring.rotation.x = Math.sin(this.time * 2) * 0.5;
       }
     }
     if (running) this.fillAhead();
+    this.updateCoins();
 
     let flow = 0;
     for (const p of this.players) flow = Math.max(flow, (p.dist - p.prevDist));
     this.updateParticles(dt, flow);
 
-    if (st === 'play' && this.players.every(p => !p.alive)) { this.state = 'over'; this.overT = 0; }
+    if (st === 'play') {
+      const done = race
+        ? this.players.every(p => p.finished) || (this.firstFinishT != null && this.raceTime - this.firstFinishT > 30)
+        : this.players.every(p => !p.alive);
+      if (done) { this.state = 'over'; this.overT = 0; }
+    }
     if (this.state === 'over') {
       this.overT += dt;
       if (this.overT > 1.4 && !this.overSent) { this.overSent = true; this.emit('over', this.players.map(p => this.stats(p))); }
@@ -667,11 +754,10 @@ export class Game {
         if (p.power.magnet > 0 && playing && rel < 20 && rel > -1 && Math.abs(e.x - p.x) < 8) {
           const k = Math.min(1, dt * 7);
           e.x += (p.x - e.x) * k; e.y += (p.y + 1 - e.y) * k; e.s += (p.dist - e.s) * k * 0.8;
-          e.mesh.position.set(e.x, e.y, -e.s);
         }
         const r2 = e.s - p.dist;
         if (playing && Math.abs(r2) < 1.0 && Math.abs(e.x - p.x) < 1.05 && Math.abs(e.y - (p.y + 1.0)) < 1.3) {
-          e.taken = true; e.mesh.visible = false;
+          e.taken = true;
           p.coins++;
           this.gain(p, 10);
           this.emitSpray(e.x, e.y, e.s, 6, { spread: 0.5, up: 2, vs: p.speed * 0.8, color: 0xffd23a });
@@ -719,7 +805,24 @@ export class Game {
   }
 
   stats(p) {
-    return { pid: p.id, score: this.score(p), distance: Math.floor(p.dist), coins: p.coins, gates: p.gates, maxKmh: Math.round(p.maxSpeed * 3.6) };
+    return {
+      pid: p.id, score: this.score(p), distance: Math.floor(p.dist), coins: p.coins, gates: p.gates, maxKmh: Math.round(p.maxSpeed * 3.6),
+      mode: this.mode, track: this.trackDef?.id, finished: p.finished, time: p.finishTime, place: p.place,
+    };
+  }
+
+  updateCoins() {
+    const m = this._m ||= new THREE.Matrix4(), q = this._q ||= new THREE.Quaternion(), v = this._v ||= new THREE.Vector3();
+    let k = 0;
+    for (const e of this.entities) {
+      if (e.type !== 'coin' || e.taken) continue;
+      if (k >= 400) break;
+      q.setFromAxisAngle(UP, this.time * 4 + e.s * 0.3);
+      v.set(e.x, e.y, -e.s);
+      this.coinInst.setMatrixAt(k++, m.compose(v, q, ONE));
+    }
+    this.coinInst.count = k;
+    this.coinInst.instanceMatrix.needsUpdate = true;
   }
 
   autopilot(p) {
@@ -759,7 +862,6 @@ export class Game {
     const cam = p.camera;
     const yLift = p.power.rocket > 0 ? p.y * 0.7 : p.y * 0.35;
     cam.position.set(p.camX, 4.3 + yLift + sp * 0.4, 8.6 + sp * 1.4);
-    this.world.updateMatrixWorld();
     const target = this.world.localToWorld(new THREE.Vector3(p.camX * 0.6 + p.x * 0.4, 1.1 + p.y * 0.5, -8));
     cam.lookAt(target);
     cam.rotateZ(-p.steerVis * 0.05);

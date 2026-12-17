@@ -1,12 +1,12 @@
 // Esquí con inclinación del cuerpo — arranque, pantallas y bucle principal.
-import { Game, MAX_LIVES } from './game.js';
+import { Game, MAX_LIVES, TRACKS } from './game.js';
 import { PoseTracker, cameraSupport } from './pose.js';
 import { MotionController, assignBodies } from './motion.js';
 import { ManualInput } from './input.js';
 import { Sfx } from './audio.js';
 import { Music } from './music.js';
 import { POWER, powerIconURL } from './models.js';
-import { localBest, saveLocalBest, fetchTop, submitScore } from './records.js';
+import { localBest, saveLocalBest, fetchTop, submitScore, localRaceBest, saveLocalRaceBest, fetchRaceTop, submitRace, fmtTime } from './records.js';
 
 const $ = id => document.getElementById(id);
 const SKEL = ['#2ef2c8', '#c39bff'];           // colores de los esqueletos (J1 turquesa, J2 morado)
@@ -30,6 +30,10 @@ const music = new Music();
 
 let mode = 'manual';           // 'camera' | 'manual'
 let nPlayers = 1;
+let gameMode = 'survival';     // 'survival' | 'race'
+let trackDef = null;
+let modeNext = null;           // tras elegir modo: 'camera' | 'keys'
+let raceBanner = false;
 let screen = 'menu';
 const lastX = [null, null];    // últimas posiciones de cada persona en la imagen
 const lastJumps = [0, 0];      // saltos ya usados en el juego
@@ -58,7 +62,7 @@ addEventListener('pointerdown', audioOn, { once: true });
 addEventListener('keydown', audioOn, { once: true });
 
 // ------------------------------------------------------------ pantallas
-const SCREENS = ['menu', 'calib', 'pause', 'over', 'help', 'topScreen'];
+const SCREENS = ['menu', 'modeScreen', 'calib', 'pause', 'over', 'help', 'topScreen'];
 function show(name) {
   screen = name;
   for (const s of SCREENS) $(s).hidden = s !== name;
@@ -103,15 +107,39 @@ $('name1').oninput = () => localStorage.setItem('esqui.name', $('name1').value.t
 $('name2').oninput = () => localStorage.setItem('esqui.name2', $('name2').value.trim());
 $('btnHelp').onclick = () => show('help');
 $('btnHelpBack').onclick = () => show('menu');
-$('btnTop').onclick = async () => { show('topScreen'); renderTop($('topList2'), await fetchTop()); };
+$('btnTop').onclick = () => { show('topScreen'); showTopTab('survival'); };
 $('btnTopBack').onclick = () => show('menu');
 $('powerHelp').innerHTML = Object.entries(POWER).map(([k, p]) =>
   `<div class="ph"><img src="${powerIconURL(k)}" alt=""><div><b>${p.name}</b> <small>${p.time} s</small><br>${POWER_TEXT[k]}</div></div>`).join('');
 
-$('btnKeys1').onclick = () => startManual(1);
-$('btnKeys2').onclick = () => startManual(2);
-$('btnCam1').onclick = () => startCamera(1);
-$('btnCam2').onclick = () => startCamera(2);
+$('btnKeys1').onclick = () => { gameMode = 'survival'; trackDef = null; startManual(1); };
+$('btnCam1').onclick = () => { gameMode = 'survival'; trackDef = null; startCamera(1); };
+$('btnKeys2').onclick = () => chooseMode('keys');
+$('btnCam2').onclick = () => chooseMode('camera');
+
+// ---- 2 jugadores: elegir carrera (y pista) o supervivencia
+function chooseMode(next) {
+  audioOn();
+  modeNext = next;
+  $('trackList').innerHTML = TRACKS.map(t => {
+    const b = localRaceBest(t.id);
+    return `<button class="track-btn" data-track="${t.id}" style="--tc:${t.color}"><b>${t.name}</b><span>${t.len} m</span>
+      <small data-rec="${t.id}">${b ? `Tu récord: ${fmtTime(b.time)}` : 'Sin récord todavía'}</small></button>`;
+  }).join('');
+  $('trackList').querySelectorAll('.track-btn').forEach(btn => (btn.onclick = () => {
+    gameMode = 'race'; trackDef = TRACKS.find(t => t.id === btn.dataset.track); go2();
+  }));
+  show('modeScreen');
+  // récord del servidor de cada pista
+  TRACKS.forEach(async t => {
+    const top = await fetchRaceTop(t.id);
+    const el = document.querySelector(`[data-rec="${t.id}"]`);
+    if (el && top && top[0]) el.textContent = `Récord: ${fmtTime(top[0].time)} · ${top[0].name}`;
+  });
+}
+function go2() { if (modeNext === 'camera') startCamera(2); else startManual(2); }
+$('btnSurvival').onclick = () => { gameMode = 'survival'; trackDef = null; go2(); };
+$('btnModeBack').onclick = () => show('menu');
 
 function startManual(n) {
   audioOn();
@@ -153,7 +181,7 @@ function beginCalibration() {
   $('tests').hidden = true;
   $('btnGo').disabled = true;
   const duo = nPlayers > 1;
-  $('calibTitle').textContent = duo ? 'Calibración · 2 jugadores' : 'Calibración';
+  $('calibTitle').textContent = duo ? (gameMode === 'race' ? `Carrera · Pista ${trackDef.name}` : 'Calibración · 2 jugadores') : 'Calibración';
   document.querySelector('.split-guide').hidden = !duo;
   $('calibSteps').innerHTML = duo
     ? '<li>Apoya el dispositivo a la altura del pecho. Poneos los dos a unos <b>3 metros</b>, separados.</li><li><b>Jugador 1 a la izquierda</b> de la pantalla, <b>jugador 2 a la derecha</b>. Que se vean hombros y caderas.</li><li>Quedaos <b>quietos y derechos</b> un momento.</li>'
@@ -223,7 +251,8 @@ function updateCalibration(now) {
 // ------------------------------------------------------------ partida
 let countT = 0, countN = 0;
 function startRun() {
-  game.startRun(nPlayers);
+  game.startRun(nPlayers, { mode: gameMode, track: trackDef });
+  raceBanner = false;
   for (let i = 0; i < 2; i++) lastJumps[i] = motions[i].jumps;
   autoPaused = false;
   lastLevel = 1;
@@ -268,7 +297,7 @@ function pause(reason) {
 function resume() { for (let i = 0; i < 2; i++) lastJumps[i] = motions[i].jumps; beginCountdown(); }
 function toMenu() {
   tracker.stop();
-  game.setupPlayers(1); game.resetRun(); game.prefill(); game.state = 'idle';
+  game.idle();
   show('menu');
   $('best').textContent = localBest();
 }
@@ -293,6 +322,11 @@ function buildHud() {
     const root = $('viewTpl').content.firstElementChild.cloneNode(true);
     root.classList.add(`p${i + 1}`);
     if (nPlayers > 1) root.classList.add('duo');
+    const race = gameMode === 'race';
+    if (race) root.classList.add('race');
+    root.querySelector('.racebox').hidden = !race;
+    root.querySelector('.racebar').hidden = !race;
+    root.querySelector('.rdot.d2').hidden = nPlayers < 2;
     const tag = root.querySelector('.tag');
     tag.textContent = nPlayers > 1 ? `J${i + 1} · ${nameOf(i)}` : '';
     tag.hidden = nPlayers === 1;
@@ -302,6 +336,8 @@ function buildHud() {
       root, k: Object.fromEntries([...root.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e])),
       powers: q('.powers'), combo: q('.combo'), toast: q('.toast'), out: q('.outmsg'), dot: q('.dot'), tuck: q('.tuck'),
       speed: q('.speedlines'), cache: {}, pw: {}, toastTimer: 0,
+      rtime: q('.rtime'), rplace: q('.rplace'), rleft: q('.rleft'), dots: [q('.rdot.d1'), q('.rdot.d2')],
+      fin: q('.finishmsg'), fplace: q('.fplace'), ftime: q('.ftime'), fwait: q('.finishmsg small'),
     };
   });
   positionHud();
@@ -348,9 +384,29 @@ function updateHud(ctls) {
     const sl = p.power.rocket > 0 ? 1 : Math.max(0, Math.min(1, (kmh - 85) / 40));
     if (Math.abs((h.cache.sl ?? -1) - sl) > 0.02) { h.cache.sl = sl; h.speed.style.opacity = sl; }
     h.out.hidden = p.alive || nPlayers === 1;
+    if (gameMode === 'race') {
+      const L = game.trackDef.len;
+      const tm = fmtTime(p.finished ? p.finishTime : game.raceTime);
+      if (h.cache.rt !== tm) { h.cache.rt = tm; h.rtime.textContent = tm; }
+      const place = nPlayers > 1 ? `${racePlace(p)}º` : '';
+      if (h.cache.rp !== place) { h.cache.rp = place; h.rplace.textContent = place; }
+      const left = p.finished ? '¡Meta!' : `faltan ${Math.max(0, Math.ceil(L - p.dist))} m`;
+      if (h.cache.rl !== left) { h.cache.rl = left; h.rleft.textContent = left; }
+      game.players.forEach((o, j) => { h.dots[j].style.left = `${Math.min(100, (o.dist / L) * 100)}%`; });
+      if (p.finished) {
+        h.fin.hidden = false;
+        h.fwait.hidden = nPlayers < 2 || game.players.every(o => o.finished);
+      } else h.fin.hidden = true;
+    } else h.fin.hidden = true;
     h.dot.style.left = `${50 + (ctls[i]?.steer || 0) * 46}%`;
     h.tuck.classList.toggle('on', (ctls[i]?.tuck || 0) > 0.5);
   });
+}
+
+// Puesto en carrera: los que ya llegaron por orden de llegada; el resto, por distancia
+function racePlace(p) {
+  const order = [...game.players].sort((a, b) => (a.finished && b.finished ? a.place - b.place : a.finished ? -1 : b.finished ? 1 : b.dist - a.dist));
+  return order.indexOf(p) + 1;
 }
 
 function toast(pid, text, cls = '') {
@@ -378,13 +434,81 @@ game.on('ramp', ({ pid }) => { sfx.ramp(); toast(pid, '¡Gran salto!', 'good'); 
 game.on('clear', ({ pid }) => toast(pid, '¡Salvado! +10', 'good'));
 game.on('power', ({ pid, type }) => { if (type === 'rocket') sfx.rocket(); else sfx.power(); toast(pid, `¡${POWER[type].name}!`, 'power'); });
 game.on('powerEnd', () => sfx.powerEnd());
+game.on('finish', ({ pid, time, place }) => {
+  sfx.fanfare();
+  const h = hud[pid];
+  if (h) { h.fplace.textContent = nPlayers > 1 ? `${place}º` : '¡Meta!'; h.ftime.textContent = fmtTime(time); }
+});
 game.on('shieldBreak', ({ pid }) => { sfx.shieldBreak(); toast(pid, '¡El escudo te salvó!', 'good'); });
 game.on('crash', ({ pid, lives }) => {
   sfx.crash(); music.setDuck(0.4); setTimeout(() => music.setDuck(1), 700);
   toast(pid, lives > 0 ? '¡Ay!' : (nPlayers > 1 ? '¡Fuera!' : '¡Se acabó!'), 'bad');
   if (navigator.vibrate) navigator.vibrate(150);
 });
-game.on('over', async results => {
+game.on('over', results => (gameMode === 'race' ? raceOver(results) : survivalOver(results)));
+
+async function raceOver(results) {
+  const T = game.trackDef;
+  const duo = results.length > 1;
+  const done = results.filter(r => r.finished).sort((a, b) => a.time - b.time);
+  const win = done[0];
+  $('overTitle').textContent = duo ? (win ? `¡Gana ${nameOf(win.pid)}!` : 'Nadie llegó a la meta') : `Pista ${T.name}: ${fmtTime(win?.time)}`;
+  let anyRecord = false;
+  const recs = results.map(r => {
+    const rec = r.finished && saveLocalRaceBest(T.id, r.time, nameOf(r.pid));
+    if (rec) anyRecord = true;
+    return rec;
+  });
+  $('newBest').hidden = !anyRecord;
+  $('newBest').textContent = `¡Nuevo récord en la pista ${T.name}!`;
+  $('results').className = 'results' + (duo ? ' duo' : '');
+  $('results').innerHTML = results.map((r, i) => {
+    const diff = win && r.finished && r !== win ? ` (+${(r.time - win.time).toFixed(2)} s)` : '';
+    return `<div class="res p${i + 1} ${duo && win === r ? 'win' : ''}">
+      ${duo ? `<div class="res-name">${win === r ? '👑 ' : ''}J${i + 1} · ${escapeHtml(nameOf(i))}</div>` : ''}
+      <div class="rt">${r.finished ? fmtTime(r.time) : 'No llegó'}</div>
+      <div class="rp">${r.finished ? `${r.place}º puesto${diff}` : `${r.distance} de ${T.len} m`} · ${r.coins} monedas · ${r.maxKmh} km/h máx.</div>
+      ${recs[i] ? '<span class="rec">¡Tu mejor tiempo!</span>' : ''}
+    </div>`;
+  }).join('');
+  $('topTitle').textContent = `Mejores tiempos · Pista ${T.name}`;
+  show('over');
+  music.setIntensity(0);
+  $('topList').innerHTML = '<li class="muted">Cargando…</li>';
+  let res = null;
+  for (const r of done) res = await submitRace({ track: T.id, name: nameOf(r.pid), time: r.time, camera: mode === 'camera' }) || res;
+  renderRaceTop($('topList'), res ? res.top : await fetchRaceTop(T.id));
+}
+
+function renderRaceTop(ol, list) {
+  if (!list) { ol.innerHTML = '<li class="muted">La tabla compartida no está disponible (¿abriste el archivo sin servidor?).</li>'; return; }
+  if (!list.length) { ol.innerHTML = '<li class="muted">Todavía no hay tiempos en esta pista.</li>'; return; }
+  ol.innerHTML = '';
+  const names = new Set(Array.from({ length: nPlayers }, (_, i) => nameOf(i)));
+  list.slice(0, 10).forEach(e => {
+    const li = document.createElement('li');
+    if (screen === 'over' && names.has(e.name)) li.className = 'me';
+    const n = document.createElement('span'); n.textContent = `${e.camera ? '📷 ' : ''}${e.name} `;
+    const d = document.createElement('small'); d.textContent = e.date || ''; n.appendChild(d);
+    const t = document.createElement('b'); t.textContent = fmtTime(e.time);
+    li.append(n, t);
+    ol.appendChild(li);
+  });
+}
+
+// Pantalla de récords con pestañas: supervivencia y cada pista
+function showTopTab(id) {
+  $('topTabs').innerHTML = [['survival', '❤️ Supervivencia'], ...TRACKS.map(t => [t.id, `🏁 ${t.name}`])]
+    .map(([k, n]) => `<button data-tab="${k}" class="${k === id ? 'on' : ''}">${n}</button>`).join('');
+  $('topTabs').querySelectorAll('button').forEach(b => (b.onclick = () => showTopTab(b.dataset.tab)));
+  $('topList2').innerHTML = '<li class="muted">Cargando…</li>';
+  if (id === 'survival') fetchTop().then(l => renderTop($('topList2'), l));
+  else fetchRaceTop(id).then(l => renderRaceTop($('topList2'), l));
+}
+
+async function survivalOver(results) {
+  $('topTitle').textContent = 'Mejores marcas';
+  $('newBest').textContent = '¡Nuevo récord personal!';
   const best = Math.max(...results.map(r => r.score));
   const isBest = saveLocalBest(best);
   $('newBest').hidden = !isBest;
@@ -406,9 +530,9 @@ game.on('over', async results => {
   music.setIntensity(0);
   $('topList').innerHTML = '<li class="muted">Cargando…</li>';
   let res = null;
-  for (const r of results) res = await submitScore({ name: nameOf(r.pid), ...r, camera: mode === 'camera' }) || res;
+  for (const r of results) res = await submitScore({ name: nameOf(r.pid), score: r.score, distance: r.distance, coins: r.coins, camera: mode === 'camera' }) || res;
   renderTop($('topList'), res ? res.top : await fetchTop());
-});
+}
 
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -474,14 +598,19 @@ function frame(now) {
 
   game.update(dt, ctls);
   game.render();
+  game.adapt(dt);
 
   // música: más capas y más rápida cuanto más lejos; el cohete la lleva a tope
   let level = 0;
   if (game.state === 'play' || screen === 'countdown') {
     const d = game.lead;
-    level = d < 150 ? 1 : d < 500 ? 2 : d < 1000 ? 3 : 4;
+    if (gameMode === 'race') {
+      const f = d / game.trackDef.len;       // en carrera, según lo que falta: el último tramo, a tope
+      level = f < 0.2 ? 1 : f < 0.5 ? 2 : f < 0.8 ? 3 : 4;
+      if (f >= 0.8 && f < 1 && !raceBanner && game.state === 'play') { raceBanner = true; banner('¡Último tramo!'); }
+    } else level = d < 150 ? 1 : d < 500 ? 2 : d < 1000 ? 3 : 4;
   }
-  if (game.state === 'play' && level > lastLevel && level >= 2) { banner('¡Sube el ritmo!'); sfx.levelUp(); }
+  if (game.state === 'play' && level > lastLevel && level >= 2) { if (gameMode !== 'race' || level < 4) banner('¡Sube el ritmo!'); sfx.levelUp(); }
   if (game.state === 'play') lastLevel = level;
   music.setIntensity(level, game.state === 'play' && game.players.some(p => p.power.rocket > 0));
   if (screen === 'pause') music.setDuck(0.5); else if (screen === 'play') music.setDuck(1);

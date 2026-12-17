@@ -29,10 +29,17 @@
       <div class="stat speed"><b data-k="speed">0</b><small>km/h</small></div>
       <div class="lives" data-k="lives"></div>
     </div>
+    <div class="racebox" hidden>
+      <div class="rtime">0:00.00</div>
+      <div class="rplace"></div>
+      <div class="rleft"></div>
+    </div>
+    <div class="racebar" hidden><div class="rtrack"><i class="rflag">🏁</i><b class="rdot d1"></b><b class="rdot d2"></b></div></div>
     <div class="powers"></div>
     <div class="combo"></div>
     <div class="toast"></div>
     <div class="outmsg" hidden>FUERA<small>esperando al otro jugador…</small></div>
+    <div class="finishmsg" hidden><span class="fplace"></span><b class="ftime"></b><small>esperando al otro jugador…</small></div>
     <div class="hud-bottom">
       <div class="lean">
         <div class="lean-track"><i class="mid"></i><div class="dot"></div></div>
@@ -77,6 +84,24 @@
 </section>
 
 <!-- Calibración de la cámara -->
+<!-- 2 jugadores: elegir modo y pista -->
+<section id="modeScreen" class="screen" hidden>
+  <div class="panel wide">
+    <h2>2 jugadores: ¿a qué jugamos?</h2>
+    <div class="mode-race">
+      <h3>🏁 Carrera a la meta</h3>
+      <p class="lead">Sin vidas: caerse solo hace perder tiempo. Gana quien llega primero. Cada pista es siempre igual, para batir los récords.</p>
+      <div id="trackList" class="tracks"></div>
+    </div>
+    <div class="mode-surv">
+      <h3>❤️ Supervivencia</h3>
+      <p class="lead">Pista sin fin y 3 vidas cada uno. Gana quien haga más puntos.</p>
+      <button id="btnSurvival" class="btn">Jugar supervivencia</button>
+    </div>
+    <div class="row"><button id="btnModeBack" class="btn small">Volver</button></div>
+  </div>
+</section>
+
 <section id="calib" class="screen" hidden>
   <div class="calib-wrap">
     <div class="cam-box">
@@ -126,7 +151,7 @@
     <h2 id="overTitle">¡Fin de la bajada!</h2>
     <div id="newBest" class="new-best" hidden>¡Nuevo récord personal!</div>
     <div id="results" class="results"></div>
-    <h3>Mejores marcas</h3>
+    <h3 id="topTitle">Mejores marcas</h3>
     <ol id="topList" class="top"></ol>
     <div class="row">
       <button id="btnAgain" class="btn primary">Otra vez</button>
@@ -138,6 +163,7 @@
 <section id="topScreen" class="screen" hidden>
   <div class="panel">
     <h2>Récords</h2>
+    <div id="topTabs" class="tabs"></div>
     <ol id="topList2" class="top"></ol>
     <div class="row"><button id="btnTopBack" class="btn small">Volver</button></div>
   </div>
@@ -156,6 +182,8 @@
     <div class="power-help" id="powerHelp"></div>
     <h3>Dos jugadores</h3>
     <ul class="tips">
+      <li><b>Carrera a la meta</b>: 4 pistas (Verde 800 m, Azul 1500 m, Roja 2500 m y Negra 4000 m). Sin vidas: caerse solo hace perder tiempo. Se guardan los mejores tiempos de cada pista.</li>
+      <li><b>Supervivencia</b>: pista sin fin y 3 vidas cada uno; gana quien haga más puntos.</li>
       <li><b>Con la cámara</b>: los dos delante de la misma cámara, a unos 3 metros y separados. Quien se ve a la <b>izquierda</b> de la pantalla es el jugador 1 (turquesa); a la <b>derecha</b>, el jugador 2 (morado).</li>
       <li><b>Con teclado</b>: jugador 1 con <b>W A S D</b>, jugador 2 con las <b>flechas</b>.</li>
       <li>Bajan por la misma pista: las monedas que coge uno ya no están para el otro. Gana quien tenga más puntos al final.</li>

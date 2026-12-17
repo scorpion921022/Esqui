@@ -22,6 +22,8 @@ const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443);
 const DATA_DIR = path.join(ROOT, 'data');
 const CERT_DIR = path.join(ROOT, 'certs');
 const SCORES_FILE = path.join(DATA_DIR, 'scores.json');
+const RACE_FILE = path.join(DATA_DIR, 'race.json');
+const RACE_TRACKS = ['verde', 'azul', 'roja', 'negra'];   // las mismas pistas que src/game.js
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -86,16 +88,59 @@ function saveScores() {
   }, 500);
 }
 const posts = new Map(); // ip -> [ms de los últimos envíos]
-function handleScores(req, res) {
-  if (req.method === 'GET') return send(res, 200, JSON.stringify(scores.slice(0, 20)), 'application/json');
-  if (req.method !== 'POST') return send(res, 405, 'Método no permitido');
+function allowPost(req) {
   const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
   const now = Date.now();
   const recent = (posts.get(ip) || []).filter(t => now - t < 10000);
-  if (recent.length >= 4) return send(res, 429, 'Espera un momento');
+  if (recent.length >= 4) return false;
   recent.push(now);
   posts.set(ip, recent);
   if (posts.size > 5000) posts.clear();
+  return true;
+}
+function readBody(req, cb) {
+  let body = '';
+  req.on('data', c => { body += c; if (body.length > 1024) req.destroy(); });
+  req.on('end', () => { let d; try { d = JSON.parse(body); } catch { d = null; } cb(d); });
+}
+const cleanName = n => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16) || 'Anónimo';
+
+// Mejores tiempos del modo carrera, por pista
+let race = {};
+try { race = JSON.parse(fs.readFileSync(RACE_FILE, 'utf8')) || {}; } catch { race = {}; }
+let raceTimer = null;
+function saveRace() {
+  clearTimeout(raceTimer);
+  raceTimer = setTimeout(() => {
+    try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(RACE_FILE, JSON.stringify(race)); }
+    catch (e) { console.warn('No pude guardar los tiempos:', e.message); }
+  }, 500);
+}
+function handleRace(req, res, query) {
+  if (req.method === 'GET') {
+    const t = query.get('track');
+    if (!RACE_TRACKS.includes(t)) return send(res, 400, 'Pista desconocida');
+    return send(res, 200, JSON.stringify((race[t] || []).slice(0, 10)), 'application/json');
+  }
+  if (req.method !== 'POST') return send(res, 405, 'Método no permitido');
+  if (!allowPost(req)) return send(res, 429, 'Espera un momento');
+  readBody(req, d => {
+    if (!d || !RACE_TRACKS.includes(d.track)) return send(res, 400, 'Datos inválidos');
+    const time = Math.round(Number(d.time) * 100) / 100;
+    if (!Number.isFinite(time) || time < 10 || time > 3600) return send(res, 400, 'Tiempo inválido');
+    const entry = { name: cleanName(d.name), time, camera: !!d.camera, date: new Date().toISOString().slice(0, 10) };
+    const list = (race[d.track] ||= []);
+    list.push(entry);
+    list.sort((a, b) => a.time - b.time);
+    race[d.track] = list.slice(0, 100);
+    saveRace();
+    send(res, 200, JSON.stringify({ rank: race[d.track].indexOf(entry) + 1, top: race[d.track].slice(0, 10) }), 'application/json');
+  });
+}
+function handleScores(req, res) {
+  if (req.method === 'GET') return send(res, 200, JSON.stringify(scores.slice(0, 20)), 'application/json');
+  if (req.method !== 'POST') return send(res, 405, 'Método no permitido');
+  if (!allowPost(req)) return send(res, 429, 'Espera un momento');
   let body = '';
   req.on('data', c => { body += c; if (body.length > 1024) req.destroy(); });
   req.on('end', () => {
@@ -116,9 +161,11 @@ function handleScores(req, res) {
 // --------------------------------------------------------------- enrutado
 function handler(req, res) {
   let url;
+  const query = new URLSearchParams((req.url || '').split('?')[1] || '');
   try { url = decodeURIComponent((req.url || '/').split('?')[0]); } catch { return send(res, 400, 'Petición inválida'); }
   if (url === '/healthz') return send(res, 200, 'ok');
   if (url === '/api/scores') return handleScores(req, res);
+  if (url === '/api/race') return handleRace(req, res, query);
   if (url === '/esqui-ca.crt') {
     if (!caDer) return send(res, 404, 'Este servidor no usa certificado propio');
     res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="esqui-ca.crt"' });
