@@ -19,6 +19,8 @@ export class PoseTracker {
     this.landmarker = null;
     this.stream = null;
     this.landmarks = null;
+    this.people = [];
+    this.numPoses = 1;
     this.lastVideoTime = -1;
     this.lastRun = 0;
     this.interval = 1000 / 24;   // detecciones por segundo: se ajusta según lo rápido que vaya
@@ -29,6 +31,12 @@ export class PoseTracker {
   }
 
   get aspect() { return (this.video.videoWidth || 640) / (this.video.videoHeight || 480); }
+
+  // 1 o 2 personas delante de la cámara
+  async setPeople(n) {
+    this.numPoses = n;
+    if (this.landmarker) await this.landmarker.setOptions({ numPoses: n });
+  }
 
   async start(onStatus = () => {}) {
     onStatus('Pidiendo permiso para usar la cámara…');
@@ -46,7 +54,7 @@ export class PoseTracker {
       const options = delegate => ({
         baseOptions: { modelAssetPath: base + 'models/pose_landmarker_lite.task', delegate },
         runningMode: 'VIDEO',
-        numPoses: 1,
+        numPoses: this.numPoses,
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -67,6 +75,7 @@ export class PoseTracker {
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
     this.landmarks = null;
+    this.people = [];
   }
 
   get running() { return !!(this.stream && this.landmarker); }
@@ -85,37 +94,47 @@ export class PoseTracker {
     this.detectMs = this.detectMs ? this.detectMs * 0.9 + ms * 0.1 : ms;
     // Si el dispositivo va justo, detectar menos veces por segundo para que el juego siga a 60.
     this.interval = this.detectMs > 30 ? 1000 / 12 : this.detectMs > 18 ? 1000 / 18 : 1000 / 24;
-    this.landmarks = res.landmarks?.[0] || null;
+    this.people = res.landmarks || [];
+    this.landmarks = this.people[0] || null;
     this._count++;
     if (now - this._countT > 1000) { this.fps = this._count * 1000 / (now - this._countT); this._count = 0; this._countT = now; }
     return true;
   }
 
-  // Dibuja el esqueleto sobre un canvas del tamaño del vídeo mostrado (el CSS lo pone en espejo).
-  draw(canvas, color = '#2ef2c8') {
+  // Dibuja los esqueletos sobre un canvas del tamaño del vídeo mostrado (el CSS lo pone en espejo).
+  // bodies: [{ lm, color, label }]
+  draw(canvas, bodies) {
     const ctx = canvas.getContext('2d');
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.clearRect(0, 0, w, h);
-    const lm = this.landmarks;
-    if (!lm) return;
-    // object-fit: cover → recorte del vídeo
     const vw = this.video.videoWidth || 640, vh = this.video.videoHeight || 480;
     const s = Math.max(w / vw, h / vh), ox = (w - vw * s) / 2, oy = (h - vh * s) / 2;
     const P = p => [ox + p.x * vw * s, oy + p.y * vh * s];
-    ctx.lineWidth = Math.max(2, w / 160);
-    ctx.strokeStyle = color;
-    ctx.lineCap = 'round';
-    for (const [a, b] of CONNECTIONS) {
-      if ((lm[a].visibility ?? 1) < 0.5 || (lm[b].visibility ?? 1) < 0.5) continue;
-      const [x1, y1] = P(lm[a]), [x2, y2] = P(lm[b]);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-    }
-    ctx.fillStyle = '#fff';
-    for (const i of [0, 11, 12, 23, 24]) {
-      if ((lm[i].visibility ?? 1) < 0.5) continue;
-      const [x, y] = P(lm[i]);
-      ctx.beginPath(); ctx.arc(x, y, ctx.lineWidth * 1.4, 0, Math.PI * 2); ctx.fill();
+    const lw = Math.max(2, w / 160);
+    for (const { lm, color, label } of bodies) {
+      if (!lm) continue;
+      ctx.lineWidth = lw; ctx.strokeStyle = color; ctx.lineCap = 'round';
+      for (const [a, b] of CONNECTIONS) {
+        if ((lm[a].visibility ?? 1) < 0.5 || (lm[b].visibility ?? 1) < 0.5) continue;
+        const [x1, y1] = P(lm[a]), [x2, y2] = P(lm[b]);
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      }
+      ctx.fillStyle = '#fff';
+      for (const i of [0, 11, 12, 23, 24]) {
+        if ((lm[i].visibility ?? 1) < 0.5) continue;
+        const [x, y] = P(lm[i]);
+        ctx.beginPath(); ctx.arc(x, y, lw * 1.4, 0, Math.PI * 2); ctx.fill();
+      }
+      if (label) {
+        // la etiqueta se dibuja en espejo para que se lea bien (el canvas está volteado por CSS)
+        const [x, y] = P(lm[0]);
+        ctx.save(); ctx.translate(x, y - h * 0.09); ctx.scale(-1, 1);
+        ctx.font = `900 ${Math.round(h / 14)}px system-ui, sans-serif`; ctx.textAlign = 'center';
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(label, 0, 0);
+        ctx.fillStyle = color; ctx.fillText(label, 0, 0);
+        ctx.restore();
+      }
     }
   }
 }

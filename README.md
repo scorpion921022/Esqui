@@ -12,6 +12,36 @@ Baja una pista infinita esquivando árboles y muñecos de nieve, salta troncos y
 las banderas de las puertas (cada puerta seguida sube la racha), usa las rampas y recoge monedas.
 Tienes 3 vidas. También se puede jugar con **teclado** (← → ↓ Espacio) o **pantalla táctil**.
 
+### Potenciadores
+
+| | Duración | Efecto |
+|---|---|---|
+| 🧲 Imán | 10 s | Atrae las monedas cercanas |
+| 🚀 Cohete | 6 s | Vuelas por encima de todo y recoges monedas en el aire |
+| 🛡️ Escudo | 20 s | Aguanta un choque sin perder vida |
+| ×2 Puntos dobles | 15 s | Todos los puntos valen el doble |
+| ⏫ Supersalto | 12 s | Saltas mucho más alto |
+
+### Dos jugadores con la misma cámara
+
+El detector sigue a **dos personas a la vez**. Quien se ve a la izquierda de la pantalla controla
+al jugador 1 (turquesa) y quien está a la derecha, al jugador 2 (morado). Cada uno tiene su mitad de
+pantalla y bajan por la misma pista: las monedas que coge uno ya no están para el otro. Para empezar,
+saltan los dos. Gana quien tenga más puntos cuando los dos se quedan sin vidas.
+También se puede jugar a dos con teclado: **W A S D** y **flechas**.
+
+### Música
+
+Generada en el navegador (sin archivos). Empieza con acordes suaves y va sumando bombo, bajo,
+batería, arpegio y melodía, y acelerando, a medida que se baja (150 m, 500 m, 1000 m). El cohete
+la pone a tope. Música y efectos se pueden apagar por separado en el menú.
+
+### Gráficos
+
+Sombras reales, cielo con sol, nubes, montañas en dos capas, bancos de nieve, huellas de los esquís
+y líneas de velocidad. En el menú se puede elegir **Gráficos: ligeros** (sin sombras) para equipos
+modestos; en teléfonos y tabletas viene así por defecto.
+
 ## Cómo funciona
 
 - **Three.js** dibuja el juego; **MediaPipe Pose Landmarker** (modelo *lite*) ubica hombros y caderas en cada cuadro.
@@ -66,7 +96,7 @@ Variables opcionales: `PORT` (8080), `HTTPS_PORT` (8443), `NO_HTTPS=1`.
 
 ## Consejos para jugar con cámara
 
-- Dispositivo apoyado a la altura del pecho; jugador a unos **2 metros**, con hombros y caderas a la vista.
+- Dispositivo apoyado a la altura del pecho; jugador a unos **2 metros** (dos jugadores: unos **3 metros**, separados), con hombros y caderas a la vista.
 - Buena luz de frente (no a contraluz).
 - Si los giros cuestan, sube la **sensibilidad** en la pantalla de calibración.
 - En teléfonos modestos la batería se gasta más rápido: la detección es el trabajo pesado.
@@ -77,13 +107,13 @@ Variables opcionales: `PORT` (8080), `HTTPS_PORT` (8443), `NO_HTTPS=1`.
 npm install        # three, @mediapipe/tasks-vision, esbuild
 npm run build      # copia MediaPipe a vendor/ y compila src/ en dist/game.js
 npm run dev        # recompila al guardar
-npm test           # pruebas del detector de movimientos con posturas sintéticas
+npm test           # pruebas del detector de movimientos y del reparto de jugadores
 ```
 
-- `src/motion.js`: puntos del cuerpo → girar / agacharse / saltar (con calibración).
+- `src/motion.js`: puntos del cuerpo → girar / agacharse / saltar (con calibración) y reparto de personas entre jugadores.
 - `src/pose.js`: cámara y MediaPipe.
 - `src/game.js`: pista, física, obstáculos, puntos. `src/models.js`: modelos low-poly.
-- `src/main.js`: pantallas y bucle. `src/audio.js`: sonidos sintetizados (sin archivos).
+- `src/main.js`: pantallas y bucle. `src/audio.js`: efectos y `src/music.js`: música, sintetizados (sin archivos).
 - `server/server.js`: servidor sin dependencias (archivos con gzip, récords, HTTPS local). `server/cert.js`: certificados.
 
 El modelo `models/pose_landmarker_lite.task` es de Google (MediaPipe, Apache 2.0).

@@ -1,6 +1,5 @@
-// Modelos low-poly hechos con geometría básica de Three.js (sin archivos externos).
-// Cada objeto del escenario es UNA geometría con colores por vértice: pocas llamadas de dibujo,
-// bueno para teléfonos modestos.
+// Modelos low-poly hechos con geometría de Three.js (sin archivos externos).
+// Los objetos del escenario son UNA geometría con colores por vértice: pocas llamadas de dibujo.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -27,13 +26,24 @@ const PINE = 0x1f5d3a, PINE2 = 0x2a7448, SNOW = 0xf4f8ff, BARK = 0x6b4426, ROCK 
 
 export const geos = {};
 
+// Abeto con capas de nieve
 geos.tree = merge([
   part(new THREE.CylinderGeometry(0.16, 0.22, 0.9, 6), BARK, { y: 0.45 }),
   part(new THREE.ConeGeometry(1.25, 1.7, 7), PINE, { y: 1.5 }),
-  part(new THREE.ConeGeometry(1.25, 0.35, 7), SNOW, { y: 0.95 + 0.05, sx: 1.02, sz: 1.02 }),
+  part(new THREE.ConeGeometry(1.27, 0.3, 7), SNOW, { y: 0.78 }),
   part(new THREE.ConeGeometry(0.95, 1.4, 7), PINE2, { y: 2.35, ry: 0.4 }),
+  part(new THREE.ConeGeometry(0.97, 0.26, 7), SNOW, { y: 1.75, ry: 0.4 }),
   part(new THREE.ConeGeometry(0.62, 1.1, 7), PINE, { y: 3.1 }),
   part(new THREE.ConeGeometry(0.3, 0.5, 7), SNOW, { y: 3.5 }),
+]);
+
+// Pino redondeado (variante para el bosque)
+geos.fir = merge([
+  part(new THREE.CylinderGeometry(0.14, 0.2, 1.2, 5), BARK, { y: 0.6 }),
+  part(new THREE.IcosahedronGeometry(1.05, 0), 0x245c45, { y: 1.7, sy: 1.25 }),
+  part(new THREE.IcosahedronGeometry(0.75, 0), 0x2f6e52, { y: 2.75, sy: 1.2, ry: 0.6 }),
+  part(new THREE.IcosahedronGeometry(0.55, 0), SNOW, { y: 3.25, sy: 0.6 }),
+  part(new THREE.IcosahedronGeometry(0.7, 0), SNOW, { y: 2.2, sy: 0.35, sx: 1.2, sz: 1.2 }),
 ]);
 
 geos.rock = merge([
@@ -47,6 +57,7 @@ geos.log = merge([
   part(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 8), 0xc89a62, { x: 2.51, y: 0.36, rz: Math.PI / 2 }),
   part(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 8), 0xc89a62, { x: -2.51, y: 0.36, rz: Math.PI / 2 }),
   part(new THREE.BoxGeometry(4.6, 0.12, 0.42), SNOW, { y: 0.72 }),
+  part(new THREE.BoxGeometry(0.1, 0.5, 0.1), BARK, { x: 1.2, y: 0.85, rz: 0.4 }),
 ]);
 
 geos.snowman = merge([
@@ -58,13 +69,16 @@ geos.snowman = merge([
   part(new THREE.ConeGeometry(0.07, 0.4, 6), 0xff8a1f, { y: 2.25, z: 0.5, rx: Math.PI / 2 }),
   part(new THREE.BoxGeometry(0.07, 0.07, 0.04), 0x111111, { x: -0.13, y: 2.36, z: 0.34 }),
   part(new THREE.BoxGeometry(0.07, 0.07, 0.04), 0x111111, { x: 0.13, y: 2.36, z: 0.34 }),
+  part(new THREE.BoxGeometry(0.06, 0.06, 0.04), 0x111111, { y: 1.65, z: 0.5 }),
+  part(new THREE.BoxGeometry(0.06, 0.06, 0.04), 0x111111, { y: 1.45, z: 0.52 }),
   part(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10), 0x1b1b22, { y: 2.56 }),
   part(new THREE.CylinderGeometry(0.21, 0.23, 0.38, 10), 0x1b1b22, { y: 2.78 }),
+  part(new THREE.CylinderGeometry(0.22, 0.22, 0.07, 10), 0xd23b3b, { y: 2.64 }),
   part(new THREE.CylinderGeometry(0.03, 0.02, 0.9, 4), BARK, { x: 0.75, y: 1.7, rz: -1.0 }),
   part(new THREE.CylinderGeometry(0.03, 0.02, 0.9, 4), BARK, { x: -0.75, y: 1.7, rz: 1.0 }),
 ]);
 
-// Rampa: sube hacia -z (hacia donde va el esquiador). Largo RAMP.L, ancho RAMP.W, alto RAMP.H.
+// Rampa: sube hacia -z (hacia donde va el esquiador). Largo L, ancho W, alto H.
 export const RAMP = { L: 5, W: 4.2, H: 1.15 };
 {
   const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(RAMP.L, 0), new THREE.Vector2(RAMP.L, RAMP.H)]);
@@ -72,7 +86,7 @@ export const RAMP = { L: 5, W: 4.2, H: 1.15 };
   ramp.rotateY(Math.PI / 2);
   ramp.translate(-RAMP.W / 2, 0, RAMP.L / 2);
   const ang = Math.atan2(RAMP.H, RAMP.L);
-  const stripe = (x) => part(new THREE.BoxGeometry(0.3, 0.03, Math.hypot(RAMP.L, RAMP.H)), 0xff6a2b, { x, y: RAMP.H / 2 + 0.02, rx: ang });
+  const stripe = x => part(new THREE.BoxGeometry(0.3, 0.03, Math.hypot(RAMP.L, RAMP.H)), 0xff6a2b, { x, y: RAMP.H / 2 + 0.02, rx: ang });
   geos.ramp = merge([part(ramp, 0xbfe3ff), stripe(-RAMP.W / 2 + 0.25), stripe(RAMP.W / 2 - 0.25), stripe(0)]);
 }
 
@@ -81,13 +95,16 @@ export function gateGeo(hw, color) {
   const flag = x => [
     part(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), 0xffffff, { x, y: 1.1 }),
     part(new THREE.BoxGeometry(0.9, 0.62, 0.04), color, { x: x + Math.sign(-x) * 0.45, y: 1.85 }),
+    part(new THREE.BoxGeometry(0.9, 0.1, 0.045), 0xffffff, { x: x + Math.sign(-x) * 0.45, y: 1.85 }),
   ];
   return merge([...flag(-hw), ...flag(hw)]);
 }
 
-export const coinGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.12, 18).rotateX(Math.PI / 2);
-export const coinMat = new THREE.MeshLambertMaterial({ color: 0xffc928, emissive: 0x6a4200 });
-export const coinEdge = new THREE.TorusGeometry(0.5, 0.06, 6, 18);
+export const coinGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.12, 20).rotateX(Math.PI / 2);
+export const coinMat = new THREE.MeshStandardMaterial({ color: 0xffc928, emissive: 0x8a5a00, emissiveIntensity: 0.6, metalness: 0.35, roughness: 0.3 });
+export const coinEdge = new THREE.TorusGeometry(0.5, 0.06, 6, 20);
+export const coinStar = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 5).rotateX(Math.PI / 2);
+export const coinStarMat = new THREE.MeshStandardMaterial({ color: 0xffe68a, emissive: 0xb07a00, emissiveIntensity: 0.6, roughness: 0.4 });
 
 // Poste naranja del borde de la pista
 geos.pole = merge([
@@ -95,22 +112,108 @@ geos.pole = merge([
   part(new THREE.CylinderGeometry(0.075, 0.075, 0.25, 5), 0x222222, { y: 1.2 }),
 ]);
 
-// ------------------------------------------------------------------ esquiador
-// Personaje propio: casco amarillo, chaqueta turquesa, pantalón azul marino, esquís rojos.
-export function makeSkier() {
-  const M = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-  const jacket = M(0x18b3a6), pants = M(0x1d2b5a), skin = M(0xf1c09a), helmet = M(0xffd21f), dark = M(0x15181f), ski = M(0xe23a3a), glove = M(0x222a3a), pole = M(0xb8c2cc);
-  const root = new THREE.Group();          // en los pies; se mueve, inclina y gira
-  const body = new THREE.Group();          // todo salvo los esquís (para dar volteretas)
-  root.add(body);
+// ------------------------------------------------------------------ potenciadores
+export const POWER = {
+  magnet: { name: 'Imán', color: '#ff4d5e', time: 10 },
+  rocket: { name: 'Cohete', color: '#ff8a1f', time: 6 },
+  shield: { name: 'Escudo', color: '#3aa0ff', time: 20 },
+  x2: { name: 'Puntos ×2', color: '#ffc928', time: 15 },
+  jump: { name: 'Supersalto', color: '#4cdc6a', time: 12 },
+};
 
+// Dibuja el ícono de un potenciador en un canvas (se usa en 3D y en el marcador)
+export function drawPowerIcon(type, size = 128) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d');
+  const s = size / 128;
+  x.scale(s, s);
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  const col = POWER[type].color;
+  x.fillStyle = '#ffffff'; x.beginPath(); x.arc(64, 64, 58, 0, Math.PI * 2); x.fill();
+  x.lineWidth = 7; x.strokeStyle = col; x.stroke();
+  if (type === 'magnet') {
+    x.lineWidth = 22; x.strokeStyle = col;
+    x.beginPath(); x.arc(64, 60, 24, Math.PI, 0, true); x.stroke();
+    x.beginPath(); x.moveTo(40, 60); x.lineTo(40, 40); x.moveTo(88, 60); x.lineTo(88, 40); x.stroke();
+    x.strokeStyle = '#9aa6b6'; x.lineCap = 'butt';
+    x.beginPath(); x.moveTo(40, 42); x.lineTo(40, 28); x.moveTo(88, 42); x.lineTo(88, 28); x.stroke();
+  } else if (type === 'rocket') {
+    x.save(); x.translate(64, 64); x.rotate(-Math.PI / 4);
+    x.fillStyle = '#ffcf3a'; x.beginPath(); x.moveTo(-10, 30); x.lineTo(0, 52); x.lineTo(10, 30); x.fill();
+    x.fillStyle = col; x.beginPath(); x.moveTo(0, -44); x.quadraticCurveTo(20, -20, 14, 30); x.lineTo(-14, 30); x.quadraticCurveTo(-20, -20, 0, -44); x.fill();
+    x.fillStyle = '#d23b3b'; x.beginPath(); x.moveTo(-14, 10); x.lineTo(-28, 34); x.lineTo(-14, 30); x.fill(); x.beginPath(); x.moveTo(14, 10); x.lineTo(28, 34); x.lineTo(14, 30); x.fill();
+    x.fillStyle = '#bfe8ff'; x.beginPath(); x.arc(0, -10, 8, 0, Math.PI * 2); x.fill();
+    x.restore();
+  } else if (type === 'shield') {
+    x.fillStyle = col; x.beginPath(); x.moveTo(64, 22); x.lineTo(98, 34); x.quadraticCurveTo(98, 80, 64, 104); x.quadraticCurveTo(30, 80, 30, 34); x.closePath(); x.fill();
+    x.fillStyle = '#ffffff'; x.beginPath(); x.moveTo(64, 36); x.lineTo(86, 44); x.quadraticCurveTo(86, 76, 64, 92); x.closePath(); x.fill();
+  } else if (type === 'x2') {
+    x.fillStyle = '#c98a00'; x.font = '900 58px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('×2', 64, 68);
+  } else if (type === 'jump') {
+    x.strokeStyle = col; x.lineWidth = 12;
+    for (let i = 0; i < 3; i++) { const y = 86 - i * 22; x.beginPath(); x.moveTo(40, y); x.lineTo(64, y - 18); x.lineTo(88, y); x.stroke(); }
+  }
+  return c;
+}
+
+const iconCache = {};
+export function powerIconURL(type) { return (iconCache[type] ||= drawPowerIcon(type, 64).toDataURL()); }
+
+// Burbuja flotante con el ícono dentro
+const bubbleGeo = new THREE.IcosahedronGeometry(0.85, 2);
+const ringGeo = new THREE.TorusGeometry(0.95, 0.05, 6, 32);
+export function makePowerUp(type) {
+  const g = new THREE.Group();
+  const color = new THREE.Color(POWER[type].color);
+  const bubble = new THREE.Mesh(bubbleGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color }));
+  const tex = new THREE.CanvasTexture(drawPowerIcon(type));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+  icon.scale.setScalar(1.2);
+  g.add(bubble, ring, icon);
+  g.userData = { ring, bubble };
+  return g;
+}
+
+// Escudo visible alrededor del esquiador
+export function makeShieldBubble() {
+  const g = new THREE.Group();
+  const geo = new THREE.IcosahedronGeometry(1.2, 1);
+  const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x2f8cff, transparent: true, opacity: 0.12, depthWrite: false }));
+  const wire = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3aa0ff, wireframe: true, transparent: true, opacity: 0.75 }));
+  g.add(fill, wire);
+  g.position.y = 1.0;
+  g.material = wire.material;          // para que el juego ajuste la opacidad al parpadear
+  return g;
+}
+
+// ------------------------------------------------------------------ esquiador
+// Personaje propio, con dos combinaciones de colores (jugador 1 y jugador 2).
+export const SKIN = [
+  { jacket: 0x18b3a6, jacket2: 0x0e8a80, pants: 0x1d2b5a, helmet: 0xffd21f, ski: 0xe23a3a, scarf: 0xff6a2b, pack: 0xff6a2b, visor: 0xff7a1a },
+  { jacket: 0x8a4dff, jacket2: 0x6a32d6, pants: 0x2a2a35, helmet: 0xff5aa5, ski: 0x2bb6ff, scarf: 0x4cdc6a, pack: 0x2bb6ff, visor: 0x3ad3ff },
+];
+
+export function makeSkier(skinIndex = 0) {
+  const S = SKIN[skinIndex] || SKIN[0];
+  const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, metalness: 0, flatShading: true, ...o });
+  const jacket = M(S.jacket), jacket2 = M(S.jacket2), pants = M(S.pants), skin = M(0xf1c09a), helmet = M(S.helmet, { roughness: 0.35 }),
+    dark = M(0x15181f, { roughness: 0.5 }), ski = M(S.ski, { roughness: 0.4 }), glove = M(0x222a3a), pole = M(0xc8d0d8, { metalness: 0.6, roughness: 0.3 }),
+    visor = M(S.visor, { metalness: 0.9, roughness: 0.15, flatShading: false }), white = M(0xffffff), scarfM = M(S.scarf), pack = M(S.pack);
+  const root = new THREE.Group();          // en los pies: se mueve, inclina y gira
+  const body = new THREE.Group();          // todo salvo los esquís (para las volteretas)
+  root.add(body);
+  const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; };
+
+  // Esquís con punta levantada y fijaciones
   const skis = new THREE.Group();
   for (const s of [-1, 1]) {
-    const k = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 1.9), ski);
-    k.position.set(s * 0.17, 0.03, -0.1);
-    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.25), ski);
-    tip.position.set(0, 0.06, -0.98); tip.rotation.x = 0.45;
-    k.add(tip);
+    const k = mesh(new THREE.BoxGeometry(0.13, 0.04, 1.75), ski, s * 0.17, 0.03, -0.05);
+    const tip = mesh(new THREE.BoxGeometry(0.13, 0.04, 0.3), ski, 0, 0.06, -0.98); tip.rotation.x = 0.5; k.add(tip);
+    k.add(mesh(new THREE.BoxGeometry(0.15, 0.06, 0.34), dark, 0, 0.04, 0.02));
+    k.add(mesh(new THREE.BoxGeometry(0.135, 0.045, 0.5), white, 0, 0.002, 0.55));
     skis.add(k);
   }
   root.add(skis);
@@ -119,61 +222,90 @@ export function makeSkier() {
   const L = 0.46;
   for (const s of [-1, 1]) {
     const ankle = new THREE.Group(); ankle.position.set(s * 0.17, 0.12, 0);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.2, 0.3), dark); boot.position.y = -0.02;
-    ankle.add(boot);
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.15, L, 0.16), pants); shin.position.y = L / 2;
-    ankle.add(shin);
+    ankle.add(mesh(new THREE.BoxGeometry(0.19, 0.24, 0.32), dark, 0, 0.0, 0.01));
+    ankle.add(mesh(new THREE.BoxGeometry(0.2, 0.05, 0.34), M(S.ski), 0, 0.1, 0.01));
+    ankle.add(mesh(new THREE.CapsuleGeometry(0.085, L - 0.1, 3, 8), pants, 0, L / 2, 0));
     const knee = new THREE.Group(); knee.position.y = L; ankle.add(knee);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.17, L, 0.19), pants); thigh.position.y = L / 2;
-    knee.add(thigh);
+    knee.add(mesh(new THREE.CapsuleGeometry(0.1, L - 0.1, 3, 8), pants, 0, L / 2, 0));
     body.add(ankle);
     legs.push({ ankle, knee });
   }
   const hip = new THREE.Group(); body.add(hip);
+  hip.add(mesh(new THREE.CapsuleGeometry(0.17, 0.12, 3, 10).rotateZ(Math.PI / 2), pants, 0, 0.02, 0));
   const torso = new THREE.Group(); hip.add(torso);
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.55, 0.28), jacket); chest.position.y = 0.3; torso.add(chest);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.08, 0.29), M(0xffffff)); stripe.position.y = 0.36; torso.add(stripe);
+  const chest = mesh(new THREE.CapsuleGeometry(0.21, 0.3, 4, 12), jacket, 0, 0.3, 0); chest.scale.set(1.1, 1, 0.78); torso.add(chest);
+  torso.add(mesh(new THREE.BoxGeometry(0.045, 0.42, 0.04), jacket2, 0, 0.3, -0.17));                    // cremallera
+  const band = mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.07, 12), white, 0, 0.4, 0); band.scale.set(1.05, 1, 0.8); torso.add(band);
+  torso.add(mesh(new THREE.BoxGeometry(0.34, 0.38, 0.16), pack, 0, 0.32, 0.2));                         // mochila
+  torso.add(mesh(new THREE.BoxGeometry(0.3, 0.1, 0.05), jacket2, 0, 0.42, 0.29));
   const neck = new THREE.Group(); neck.position.y = 0.6; torso.add(neck);
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), skin); head.position.y = 0.14; neck.add(head);
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.175, 10, 6, 0, Math.PI * 2, 0, Math.PI / 1.9), helmet); helm.position.y = 0.17; neck.add(helm);
-  const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.06), M(0xff7a1a)); goggles.position.set(0, 0.17, -0.14); neck.add(goggles);
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.02), M(0x2a3550)); lens.position.set(0, 0.17, -0.175); neck.add(lens);
+  neck.add(mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.1, 10), scarfM, 0, 0.0, 0));                  // bufanda
+  const tail = new THREE.Group(); tail.position.set(0.06, 0.0, 0.13); neck.add(tail);
+  const tail1 = mesh(new THREE.BoxGeometry(0.1, 0.03, 0.22), scarfM, 0, 0, 0.11); tail.add(tail1);
+  const tail2g = new THREE.Group(); tail2g.position.z = 0.22; tail.add(tail2g);
+  tail2g.add(mesh(new THREE.BoxGeometry(0.09, 0.03, 0.2), scarfM, 0, 0, 0.1));
+  neck.add(mesh(new THREE.IcosahedronGeometry(0.15, 2), skin, 0, 0.15, 0));
+  const helm = mesh(new THREE.SphereGeometry(0.18, 14, 8, 0, Math.PI * 2, 0, Math.PI / 1.85), helmet, 0, 0.17, 0.01); neck.add(helm);
+  neck.add(mesh(new THREE.BoxGeometry(0.05, 0.03, 0.3), white, 0, 0.35, 0.02));                         // franja del casco
+  const strap = mesh(new THREE.TorusGeometry(0.17, 0.02, 4, 16, Math.PI), dark, 0, 0.16, 0); strap.rotation.set(0, 0, 0); neck.add(strap);
+  const gog = mesh(new THREE.CapsuleGeometry(0.05, 0.16, 3, 8).rotateZ(Math.PI / 2), visor, 0, 0.17, -0.15); neck.add(gog);
 
   const arms = [];
   for (const s of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(s * 0.29, 0.52, 0); torso.add(sh);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.13), jacket); upper.position.y = -0.17; sh.add(upper);
-    const el = new THREE.Group(); el.position.y = -0.34; sh.add(el);
-    const fore = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.3, 0.12), jacket); fore.position.y = -0.15; el.add(fore);
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.12), glove); hand.position.y = -0.33; el.add(hand);
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.15, 5), pole);
-    p.position.set(0, -0.62, 0.42); p.rotation.x = -0.85; el.add(p);
+    const sh = new THREE.Group(); sh.position.set(s * 0.29, 0.5, 0); torso.add(sh);
+    sh.add(mesh(new THREE.CapsuleGeometry(0.075, 0.2, 3, 8), jacket, 0, -0.16, 0));
+    const el = new THREE.Group(); el.position.y = -0.33; sh.add(el);
+    el.add(mesh(new THREE.CapsuleGeometry(0.068, 0.18, 3, 8), jacket, 0, -0.13, 0));
+    el.add(mesh(new THREE.BoxGeometry(0.075, 0.04, 0.08), white, 0, -0.24, 0));
+    el.add(mesh(new THREE.IcosahedronGeometry(0.07, 1), glove, 0, -0.32, 0));
+    const pg = new THREE.Group(); pg.position.set(0, -0.32, 0); pg.rotation.x = -0.85; el.add(pg);
+    pg.add(mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.2, 5), pole, 0, -0.55, 0));
+    pg.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.015, 10), dark, 0, -1.05, 0));
     arms.push({ sh, el, s });
   }
 
-  // Sombra simple bajo el esquiador
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16), new THREE.MeshBasicMaterial({ color: 0x5577aa, transparent: true, opacity: 0.28, depthWrite: false }));
+  // Sombra suave de respaldo (cuando las sombras reales están apagadas)
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16), new THREE.MeshBasicMaterial({ color: 0x5577aa, transparent: true, opacity: 0.25, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.scale.set(0.8, 1.6, 1);
 
+  // Llama del cohete
+  const flame = new THREE.Group();
+  const fl1 = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.7, 8), new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  fl1.rotation.x = Math.PI / 2; fl1.position.z = 0.35;
+  const fl2 = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.45, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  fl2.rotation.x = Math.PI / 2; fl2.position.z = 0.25;
+  flame.add(fl1, fl2);
+  flame.position.set(0, 0.32, 0.32);
+  flame.visible = false;
+  torso.add(flame);
+
   let t = 0;
-  function pose({ steer = 0, tuck = 0, air = 0, dt = 0.016 }) {
+  function pose({ steer = 0, tuck = 0, air = 0, speed = 0, rocket = false, dt = 0.016 }) {
     t += dt;
     const bend = 0.32 + tuck * 0.75 + air * 0.25;   // flexión de rodillas
+    const bob = Math.sin(t * 9) * 0.015 * (1 - air);
     for (const { ankle, knee } of legs) { ankle.rotation.x = -bend; knee.rotation.x = 2 * bend; }
-    hip.position.set(0, 0.12 + 2 * L * Math.cos(bend), 0);
-    const lean = 0.25 + tuck * 0.75;
-    hip.rotation.x = -lean;                          // torso hacia delante
-    neck.rotation.x = lean * 0.75;                   // la cabeza mira al frente
+    hip.position.set(0, 0.12 + 2 * L * Math.cos(bend) + bob, 0);
+    const lean = 0.25 + tuck * 0.75 + (rocket ? 0.3 : 0);
+    hip.rotation.x = -lean;
+    neck.rotation.x = lean * 0.75;
     for (const { sh, el, s } of arms) {
-      // brazos hacia delante; agachado, las manos delante de las rodillas
-      sh.rotation.x = 0.35 + tuck * 0.45 + Math.sin(t * 3 + s) * 0.04 * (1 - tuck);
-      sh.rotation.z = s * (0.3 - tuck * 0.12) + s * 0.5 * air;
+      // brazos hacia delante; agachado, las manos delante de las rodillas; en el aire, abiertos
+      sh.rotation.x = 0.35 + tuck * 0.45 + Math.sin(t * 3 + s) * 0.04 * (1 - tuck) - air * 0.3;
+      sh.rotation.z = s * (0.3 - tuck * 0.12) + s * 0.6 * air;
       el.rotation.x = 0.5 + tuck * 0.3;
     }
-    // separar un poco los esquís al girar, como cantear
     skis.children[0].position.x = -0.17 - Math.abs(steer) * 0.05;
     skis.children[1].position.x = 0.17 + Math.abs(steer) * 0.05;
+    skis.rotation.x = air * -0.15;
+    // la bufanda ondea con la velocidad
+    const flap = Math.min(1, speed / 30);
+    tail.rotation.x = -0.25 - flap * 0.9 + Math.sin(t * 14) * 0.15 * flap;
+    tail.rotation.y = Math.sin(t * 9) * 0.25 * flap;
+    tail2g.rotation.x = Math.sin(t * 16 + 1) * 0.4 * flap;
+    flame.visible = rocket;
+    if (rocket) { const k = 0.8 + Math.random() * 0.5; flame.scale.set(k, k, 0.8 + Math.random() * 0.8); }
   }
   pose({});
   return { root, body, shadow, pose };

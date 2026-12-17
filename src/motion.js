@@ -140,3 +140,40 @@ export class MotionController {
     }
   }
 }
+
+// ------------------------------------------------------------ varias personas
+// Centro de los hombros (x de la imagen sin espejo) y ancho de hombros.
+function bodyInfo(lm) {
+  const a = lm?.[11], b = lm?.[12];
+  if (!a || !b) return null;
+  return { x: (a.x + b.x) / 2, w: Math.abs(a.x - b.x) };
+}
+
+// Reparte las personas detectadas entre los jugadores.
+//  - 1 jugador: la persona más cercana a la cámara (hombros más anchos).
+//  - 2 jugadores: el que se ve a la IZQUIERDA de la pantalla (que va en espejo) es el jugador 1,
+//    o sea, el de x mayor en la imagen. Si solo se ve a uno, se le asigna al jugador cuya última
+//    posición conocida esté más cerca.
+// last: [x1, x2] con las últimas posiciones (se actualiza).
+export function assignBodies(people, n, last) {
+  const out = new Array(n).fill(null);
+  const items = (people || []).map(lm => ({ lm, ...bodyInfo(lm) })).filter(i => i.x != null);
+  if (!items.length) return out;
+  if (n === 1) {
+    items.sort((a, b) => b.w - a.w);
+    out[0] = items[0].lm; last[0] = items[0].x;
+    return out;
+  }
+  if (items.length >= 2) {
+    const [p, q] = items.sort((a, b) => b.w - a.w).slice(0, 2).sort((a, b) => b.x - a.x);
+    out[0] = p.lm; out[1] = q.lm; last[0] = p.x; last[1] = q.x;
+    return out;
+  }
+  const it = items[0];
+  let k;
+  if (last[0] != null && last[1] != null) k = Math.abs(it.x - last[0]) <= Math.abs(it.x - last[1]) ? 0 : 1;
+  else if (last[0] != null) k = Math.abs(it.x - last[0]) < 0.2 ? 0 : 1;
+  else k = it.x > 0.5 ? 0 : 1;
+  out[k] = it.lm; last[k] = it.x;
+  return out;
+}

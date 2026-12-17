@@ -85,15 +85,17 @@ function saveScores() {
     catch (e) { console.warn('No pude guardar los récords:', e.message); }
   }, 500);
 }
-const lastPost = new Map(); // ip -> ms
+const posts = new Map(); // ip -> [ms de los últimos envíos]
 function handleScores(req, res) {
   if (req.method === 'GET') return send(res, 200, JSON.stringify(scores.slice(0, 20)), 'application/json');
   if (req.method !== 'POST') return send(res, 405, 'Método no permitido');
   const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
   const now = Date.now();
-  if (now - (lastPost.get(ip) || 0) < 3000) return send(res, 429, 'Espera un momento');
-  lastPost.set(ip, now);
-  if (lastPost.size > 5000) lastPost.clear();
+  const recent = (posts.get(ip) || []).filter(t => now - t < 10000);
+  if (recent.length >= 4) return send(res, 429, 'Espera un momento');
+  recent.push(now);
+  posts.set(ip, recent);
+  if (posts.size > 5000) posts.clear();
   let body = '';
   req.on('data', c => { body += c; if (body.length > 1024) req.destroy(); });
   req.on('end', () => {

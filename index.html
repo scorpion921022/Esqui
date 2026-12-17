@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#4f8fe0">
+<meta name="theme-color" content="#3f7fd6">
 <title>Esquí — inclina el cuerpo</title>
 <link rel="icon" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
@@ -11,42 +11,66 @@
 <body data-screen="menu">
 <canvas id="scene"></canvas>
 
-<!-- Marcador durante la bajada -->
+<!-- Marcadores (uno por jugador; se crean desde el código) -->
 <div id="hud" hidden>
-  <div class="hud-top">
-    <div class="stat big"><b id="hScore">0</b><small>puntos</small></div>
-    <div class="stat"><b id="hDist">0</b><small>metros</small></div>
-    <div class="stat coin"><b id="hCoins">0</b><small>monedas</small></div>
-    <div class="stat"><b id="hSpeed">0</b><small>km/h</small></div>
-    <div class="lives" id="hLives" aria-label="Vidas"></div>
-  </div>
-  <div id="combo" class="combo"></div>
-  <div id="toast" class="toast"></div>
-  <div class="hud-bottom">
-    <div class="lean">
-      <div class="lean-track"><i class="mid"></i><div id="leanDot" class="dot"></div></div>
-      <div class="lean-labels"><span>◀ izquierda</span><span id="tuckLbl" class="tuck">AGACHADO</span><span>derecha ▶</span></div>
-    </div>
-  </div>
+  <div id="views"></div>
   <button id="btnPause" class="icon-btn" aria-label="Pausa">❚❚</button>
   <div id="pip" class="pip" hidden title="Ocultar cámara (C)"><div class="cam"></div><canvas></canvas></div>
 </div>
 
+<template id="viewTpl">
+  <div class="view">
+    <div class="speedlines"></div>
+    <div class="hud-top">
+      <div class="tag"></div>
+      <div class="stat big"><b data-k="score">0</b><small>puntos</small></div>
+      <div class="stat"><b data-k="dist">0</b><small>metros</small></div>
+      <div class="stat coin"><b data-k="coins">0</b><small>monedas</small></div>
+      <div class="stat speed"><b data-k="speed">0</b><small>km/h</small></div>
+      <div class="lives" data-k="lives"></div>
+    </div>
+    <div class="powers"></div>
+    <div class="combo"></div>
+    <div class="toast"></div>
+    <div class="outmsg" hidden>FUERA<small>esperando al otro jugador…</small></div>
+    <div class="hud-bottom">
+      <div class="lean">
+        <div class="lean-track"><i class="mid"></i><div class="dot"></div></div>
+        <div class="lean-labels"><span>◀</span><span class="tuck">AGACHADO</span><span>▶</span></div>
+      </div>
+    </div>
+  </div>
+</template>
+
 <section id="countdown" class="count" hidden></section>
+<div id="banner" class="banner"></div>
 
 <!-- Menú -->
 <section id="menu" class="screen">
   <div class="panel">
     <h1>Esquí <span>inclina el cuerpo</span></h1>
-    <p class="lead">Baja la montaña moviéndote delante de la cámara: <b>inclínate</b> para girar, <b>agáchate</b> para ir más rápido y <b>salta</b> para pasar troncos y rocas.</p>
-    <label class="name">Tu nombre <input id="name" maxlength="16" placeholder="Esquiador" autocomplete="nickname"></label>
-    <button id="btnCam" class="btn primary">📷 Jugar con la cámara</button>
+    <p class="lead">Baja la montaña moviéndote delante de la cámara: <b>inclínate</b> para girar, <b>agáchate</b> para ir más rápido y <b>salta</b> para pasar troncos y rocas. Recoge <b>potenciadores</b> por el camino.</p>
+    <div class="names">
+      <label class="name p1">Jugador 1 <input id="name1" maxlength="16" placeholder="Esquiador 1" autocomplete="off"></label>
+      <label class="name p2">Jugador 2 <input id="name2" maxlength="16" placeholder="Esquiador 2" autocomplete="off"></label>
+    </div>
+    <div class="modes">
+      <button id="btnCam1" class="btn primary">📷 1 jugador<small>con la cámara</small></button>
+      <button id="btnCam2" class="btn primary alt">👥 2 jugadores<small>misma cámara</small></button>
+    </div>
     <p id="camWarn" class="warn" hidden></p>
-    <button id="btnKeys" class="btn">⌨️ Jugar con teclado o pantalla táctil</button>
+    <div class="modes">
+      <button id="btnKeys1" class="btn">⌨️ 1 jugador<small>teclado o táctil</small></button>
+      <button id="btnKeys2" class="btn">⌨️ 2 jugadores<small>WASD y flechas</small></button>
+    </div>
     <div class="row">
       <button id="btnHelp" class="btn small">Cómo se juega</button>
       <button id="btnTop" class="btn small">Récords</button>
+    </div>
+    <div class="row toggles">
+      <button id="btnMusic" class="btn small"></button>
       <button id="btnMute" class="btn small"></button>
+      <button id="btnQuality" class="btn small"></button>
     </div>
     <p class="best">Tu mejor marca en este dispositivo: <b id="best">0</b></p>
   </div>
@@ -58,16 +82,13 @@
     <div class="cam-box">
       <div class="cam"></div>
       <canvas id="calibCanvas"></canvas>
+      <div class="split-guide" hidden><span>J1</span><span>J2</span></div>
       <div id="calibMsg" class="calib-msg">Preparando la cámara…</div>
     </div>
     <div class="panel side">
-      <h2>Calibración</h2>
-      <ol class="steps">
-        <li>Apoya el dispositivo a la altura del pecho y aléjate unos <b>2 metros</b>.</li>
-        <li>Que se vean tus <b>hombros y caderas</b>, con buena luz.</li>
-        <li>Quédate <b>quieto y derecho</b> un momento.</li>
-      </ol>
-      <div class="progress"><div id="calibBar"></div></div>
+      <h2 id="calibTitle">Calibración</h2>
+      <ol class="steps" id="calibSteps"></ol>
+      <div id="calibPlayers" class="calib-players"></div>
       <div id="tests" class="tests" hidden>
         <p>Prueba los movimientos:</p>
         <ul>
@@ -76,7 +97,6 @@
           <li data-t="tuck">Agáchate</li>
           <li data-t="jump">Salta</li>
         </ul>
-        <div class="lean mini"><div class="lean-track"><i class="mid"></i><div id="calibDot" class="dot"></div></div></div>
       </div>
       <label class="sens">Sensibilidad <input id="sens" type="range" min="0.7" max="2.2" step="0.1"></label>
       <div class="row">
@@ -102,16 +122,10 @@
 </section>
 
 <section id="over" class="screen" hidden>
-  <div class="panel">
-    <h2>¡Fin de la bajada!</h2>
+  <div class="panel wide">
+    <h2 id="overTitle">¡Fin de la bajada!</h2>
     <div id="newBest" class="new-best" hidden>¡Nuevo récord personal!</div>
-    <div class="final">
-      <div><b id="fScore"></b><small>puntos</small></div>
-      <div><b id="fDist"></b><small>metros</small></div>
-      <div><b id="fCoins"></b><small>monedas</small></div>
-      <div><b id="fGates"></b><small>puertas</small></div>
-      <div><b id="fSpeed"></b><small>km/h máx.</small></div>
-    </div>
+    <div id="results" class="results"></div>
     <h3>Mejores marcas</h3>
     <ol id="topList" class="top"></ol>
     <div class="row">
@@ -134,17 +148,24 @@
     <h2>Cómo se juega</h2>
     <table class="moves">
       <tr><th>Con el cuerpo</th><th>Teclado</th><th>Táctil</th><th>Efecto</th></tr>
-      <tr><td>Inclinarte a un lado (o dar un paso)</td><td>← → / A D</td><td>Arrastra a los lados</td><td>Girar</td></tr>
-      <tr><td>Agacharte</td><td>↓ / S</td><td>Dos dedos</td><td>Más velocidad</td></tr>
-      <tr><td>Saltar</td><td>Espacio / ↑ / W</td><td>Desliza hacia arriba</td><td>Saltar troncos y rocas</td></tr>
+      <tr><td>Inclinarte a un lado (o dar un paso)</td><td>A D · ← →</td><td>Arrastra a los lados</td><td>Girar</td></tr>
+      <tr><td>Agacharte</td><td>S · ↓</td><td>Dos dedos</td><td>Más velocidad</td></tr>
+      <tr><td>Saltar</td><td>W / Espacio · ↑ / Intro</td><td>Desliza hacia arriba</td><td>Saltar troncos y rocas</td></tr>
     </table>
+    <h3>Potenciadores</h3>
+    <div class="power-help" id="powerHelp"></div>
+    <h3>Dos jugadores</h3>
+    <ul class="tips">
+      <li><b>Con la cámara</b>: los dos delante de la misma cámara, a unos 3 metros y separados. Quien se ve a la <b>izquierda</b> de la pantalla es el jugador 1 (turquesa); a la <b>derecha</b>, el jugador 2 (morado).</li>
+      <li><b>Con teclado</b>: jugador 1 con <b>W A S D</b>, jugador 2 con las <b>flechas</b>.</li>
+      <li>Bajan por la misma pista: las monedas que coge uno ya no están para el otro. Gana quien tenga más puntos al final.</li>
+    </ul>
+    <h3>Consejos</h3>
     <ul class="tips">
       <li>Esquiva <b>árboles</b> y <b>muñecos de nieve</b>; <b>rocas</b> y <b>troncos</b> se pueden saltar.</li>
-      <li>Pasa entre las <b>banderas</b> de las puertas: cada puerta seguida sube la racha (×2, ×3…).</li>
-      <li>Las <b>rampas</b> te lanzan por los aires: recoge las monedas altas.</li>
-      <li>Tienes 3 vidas. Si sales del encuadre de la cámara, el juego se pausa solo.</li>
-      <li>La cámara y el reconocimiento funcionan en tu dispositivo: el vídeo no se envía a ningún sitio.</li>
-      <li>P o Esc: pausa. C: mostrar u ocultar la cámara.</li>
+      <li>Pasa entre las <b>banderas</b>: cada puerta seguida sube la racha (×2, ×3…). Las <b>rampas</b> te lanzan por los aires.</li>
+      <li>La música se acelera cuanto más lejos llegas. Si sales del encuadre, el juego se pausa solo.</li>
+      <li>P o Esc: pausa. C: mostrar u ocultar la cámara. El vídeo no sale de tu dispositivo.</li>
     </ul>
     <div class="row"><button id="btnHelpBack" class="btn small">Volver</button></div>
   </div>
