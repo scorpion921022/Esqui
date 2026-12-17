@@ -34,9 +34,18 @@ También se puede jugar a dos con teclado: **W A S D** y **flechas**.
 
 Al elegir 2 jugadores se puede escoger **Carrera a la meta** en una de cuatro pistas:
 Verde (800 m), Azul (1500 m), Roja (2500 m) y Negra (4000 m). Aquí no hay vidas: caerse solo hace
-perder tiempo. Gana quien cruce primero el arco de meta. Cada pista se genera siempre igual, así que
+perder tiempo. Gana quien cruce primero el arco de meta. En carrera no hay cohetes ni ventajas:
+solo **escudos** y **turbos**, siempre de dos en dos (uno a cada lado) para que sea parejo. Cada pista se genera siempre igual, así que
 los tiempos se pueden comparar. Los récords se guardan en el navegador y, si hay servidor, en una
 tabla de mejores tiempos por pista (`data/race.json`), visible en **Récords**.
+
+### Turbos, giros y roces
+
+- **Turbos**: placas de flechas azules en la nieve. Al pisarlas el esquiador sale lanzado unos
+  segundos (la cámara se abre y aparecen líneas de velocidad).
+- **Giro 360°**: al salir de una rampa el esquiador gira en el aire; si aterriza, +75 puntos.
+- **¡Por poco!**: pasar rozando un árbol o una roca da +15 puntos.
+- Con dos jugadores se avisa de cada **adelantamiento**.
 
 ### Música
 
@@ -44,13 +53,16 @@ Generada en el navegador (sin archivos). Empieza con acordes suaves y va sumando
 batería, arpegio y melodía, y acelerando, a medida que se baja (150 m, 500 m, 1000 m). El cohete
 la pone a tope. Música y efectos se pueden apagar por separado en el menú.
 
-### Gráficos
+### Gráficos y rendimiento
 
-Sombras reales, cielo con sol, nubes, montañas en dos capas, bancos de nieve, huellas de los esquís
-y líneas de velocidad. En el menú se puede elegir **Gráficos: ligeros** (sin sombras) para equipos
-modestos; en teléfonos y tabletas viene así por defecto. Con dos jugadores las sombras reales
-se apagan solas. El juego baja o sube la resolución por sí mismo si va lento, y dibuja cada
-esquiador, las monedas, las montañas y las nubes con muy pocas piezas para que vaya fluido.
+- El detector de cuerpos (MediaPipe) corre en un **hilo aparte** (Web Worker): el juego no se frena
+  mientras analiza la cámara. Si el navegador no lo permite, vuelve a correr en el hilo principal.
+- Por defecto, **Gráficos: ligeros**: un píxel de pantalla por píxel (sin multiplicar en pantallas
+  retina) y sin sombras reales. **Gráficos: altos** sube la resolución y activa las sombras (con 1 jugador).
+- Si el equipo no llega a ~50 cuadros por segundo, baja sola la resolución; si aun así va lento,
+  quita las sombras y los copos.
+
+Cada esquiador, las monedas, las montañas y las nubes se dibujan con muy pocas piezas.
 
 ## Cómo funciona
 

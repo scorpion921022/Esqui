@@ -20,7 +20,7 @@ const POWER_TEXT = {
 
 const canvas = $('scene');
 const coarse = matchMedia('(pointer: coarse)').matches;
-let quality = localStorage.getItem('esqui.quality') || (coarse ? 'low' : 'high');
+let quality = localStorage.getItem('esqui.quality2') || 'low';   // ligeros por defecto: que vaya fluido en cualquier equipo
 const game = new Game(canvas, { quality });
 const tracker = new PoseTracker();
 const motions = [new MotionController(), new MotionController()];
@@ -99,7 +99,7 @@ $('btnMute').onclick = () => { audioOn(); sfx.setMuted(!sfx.muted); updateToggle
 $('btnMusic').onclick = () => { audioOn(); music.setMuted(!music.muted); updateToggles(); };
 $('btnQuality').onclick = () => {
   quality = quality === 'high' ? 'low' : 'high';
-  localStorage.setItem('esqui.quality', quality);
+  localStorage.setItem('esqui.quality2', quality);
   game.setQuality(quality);
   updateToggles();
 };
@@ -253,6 +253,7 @@ let countT = 0, countN = 0;
 function startRun() {
   game.startRun(nPlayers, { mode: gameMode, track: trackDef });
   raceBanner = false;
+  leaderId = -1;
   for (let i = 0; i < 2; i++) lastJumps[i] = motions[i].jumps;
   autoPaused = false;
   lastLevel = 1;
@@ -267,6 +268,7 @@ function beginCountdown() {
   countN = 3; countT = performance.now();
   $('countdown').hidden = false;
   $('countdown').textContent = '3';
+  $('countdown').classList.remove('go');
   restartAnim($('countdown'));
   sfx.beep(false);
 }
@@ -277,7 +279,7 @@ function tickCountdown(now) {
     countT = now; countN--;
     if (countN > 0) { $('countdown').textContent = String(countN); sfx.beep(false); restartAnim($('countdown')); }
     else if (countN === 0) {
-      $('countdown').textContent = '¡YA!'; sfx.beep(true); restartAnim($('countdown'));
+      $('countdown').textContent = '¡YA!'; $('countdown').classList.add('go'); sfx.go(); restartAnim($('countdown'));
       if (game.state === 'countdown') game.go(); else game.state = 'play';
     } else { $('countdown').hidden = true; show('play'); }
   }
@@ -335,7 +337,7 @@ function buildHud() {
     return {
       root, k: Object.fromEntries([...root.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e])),
       powers: q('.powers'), combo: q('.combo'), toast: q('.toast'), out: q('.outmsg'), dot: q('.dot'), tuck: q('.tuck'),
-      speed: q('.speedlines'), cache: {}, pw: {}, toastTimer: 0,
+      speed: q('.speedlines'), flash: q('.flash'), cache: {}, pw: {}, toastTimer: 0,
       rtime: q('.rtime'), rplace: q('.rplace'), rleft: q('.rleft'), dots: [q('.rdot.d1'), q('.rdot.d2')],
       fin: q('.finishmsg'), fplace: q('.fplace'), ftime: q('.ftime'), fwait: q('.finishmsg small'),
     };
@@ -376,14 +378,16 @@ function updateHud(ctls) {
       }
       if (el) {
         if (left <= 0) { el.remove(); delete h.pw[type]; continue; }
-        el.querySelector('i').style.width = `${(left / POWER[type].time) * 100}%`;
-        el.classList.toggle('ending', left < 2);
+        el.firstBar ||= el.querySelector('i');
+        el.firstBar.style.transform = `scaleX(${(left / POWER[type].time).toFixed(3)})`;
+        if (left < 2 && !el.ending) { el.ending = true; el.classList.add('ending'); }
       }
     }
     const kmh = p.speed * 3.6;
-    const sl = p.power.rocket > 0 ? 1 : Math.max(0, Math.min(1, (kmh - 85) / 40));
-    if (Math.abs((h.cache.sl ?? -1) - sl) > 0.02) { h.cache.sl = sl; h.speed.style.opacity = sl; }
-    h.out.hidden = p.alive || nPlayers === 1;
+    const sl = p.power.rocket > 0 || p.boost > 0 ? 1 : Math.max(0, Math.min(1, (kmh - 85) / 40));
+    if (Math.abs((h.cache.sl ?? -1) - sl) > 0.02) { h.cache.sl = sl; h.speed.style.opacity = sl; h.speed.classList.toggle('on', sl > 0.02); }
+    const oh = p.alive || nPlayers === 1;
+    if (h.out.hidden !== oh) h.out.hidden = oh;
     if (gameMode === 'race') {
       const L = game.trackDef.len;
       const tm = fmtTime(p.finished ? p.finishTime : game.raceTime);
@@ -392,15 +396,29 @@ function updateHud(ctls) {
       if (h.cache.rp !== place) { h.cache.rp = place; h.rplace.textContent = place; }
       const left = p.finished ? '¡Meta!' : `faltan ${Math.max(0, Math.ceil(L - p.dist))} m`;
       if (h.cache.rl !== left) { h.cache.rl = left; h.rleft.textContent = left; }
-      game.players.forEach((o, j) => { h.dots[j].style.left = `${Math.min(100, (o.dist / L) * 100)}%`; });
-      if (p.finished) {
-        h.fin.hidden = false;
-        h.fwait.hidden = nPlayers < 2 || game.players.every(o => o.finished);
-      } else h.fin.hidden = true;
-    } else h.fin.hidden = true;
-    h.dot.style.left = `${50 + (ctls[i]?.steer || 0) * 46}%`;
-    h.tuck.classList.toggle('on', (ctls[i]?.tuck || 0) > 0.5);
+      game.players.forEach((o, j) => { const v = Math.min(100, (o.dist / L) * 100).toFixed(1); if (h.cache['d' + j] !== v) { h.cache['d' + j] = v; h.dots[j].style.left = v + '%'; } });
+      const fh = !p.finished, fw = nPlayers < 2 || game.players.every(o => o.finished);
+      if (h.fin.hidden !== fh) h.fin.hidden = fh;
+      if (h.fwait.hidden !== fw) h.fwait.hidden = fw;
+    } else if (!h.fin.hidden) h.fin.hidden = true;
+    const dl = (50 + (ctls[i]?.steer || 0) * 46).toFixed(1);
+    if (h.cache.dl !== dl) { h.cache.dl = dl; h.dot.style.left = dl + '%'; }
+    const tk = (ctls[i]?.tuck || 0) > 0.5;
+    if (h.cache.tk !== tk) { h.cache.tk = tk; h.tuck.classList.toggle('on', tk); }
   });
+}
+
+// Adelantamientos: aviso cuando cambia quién va primero (con margen, para no repetirlo sin parar)
+let leaderId = -1, leaderT = 0;
+function checkOvertake(now) {
+  const [a, b] = game.players;
+  if (!a.alive || !b.alive || a.finished || b.finished) return;
+  const gap = a.dist - b.dist;
+  const lead = gap > 1.5 ? 0 : gap < -1.5 ? 1 : leaderId;
+  if (lead !== leaderId) {
+    if (leaderId >= 0 && now - leaderT > 2500) { banner(`¡${nameOf(lead)} adelanta!`); sfx.overtake(); }
+    leaderId = lead; leaderT = now;
+  }
 }
 
 // Puesto en carrera: los que ya llegaron por orden de llegada; el resto, por distancia
@@ -415,6 +433,12 @@ function toast(pid, text, cls = '') {
   h.toast.textContent = text; h.toast.className = 'toast show ' + cls;
   clearTimeout(h.toastTimer);
   h.toastTimer = setTimeout(() => (h.toast.className = 'toast'), 900);
+}
+// destello de color en la vista de un jugador (turbo, meta…)
+function flash(pid, cls) {
+  const h = hud[pid];
+  if (!h) return;
+  h.flash.className = 'flash'; void h.flash.offsetWidth; h.flash.className = 'flash ' + cls;
 }
 let bannerTimer = 0;
 function banner(text) {
@@ -434,10 +458,13 @@ game.on('ramp', ({ pid }) => { sfx.ramp(); toast(pid, '¡Gran salto!', 'good'); 
 game.on('clear', ({ pid }) => toast(pid, '¡Salvado! +10', 'good'));
 game.on('power', ({ pid, type }) => { if (type === 'rocket') sfx.rocket(); else sfx.power(); toast(pid, `¡${POWER[type].name}!`, 'power'); });
 game.on('powerEnd', () => sfx.powerEnd());
+game.on('boost', ({ pid }) => { sfx.boost(); toast(pid, '¡Turbo!', 'power'); flash(pid, 'boost'); });
+game.on('trick', ({ pid }) => { sfx.trick(); toast(pid, '¡Giro 360! +75', 'good'); });
+game.on('nearMiss', ({ pid }) => { sfx.whoosh(); toast(pid, '¡Por poco! +15', 'good'); });
 game.on('finish', ({ pid, time, place }) => {
   sfx.fanfare();
   const h = hud[pid];
-  if (h) { h.fplace.textContent = nPlayers > 1 ? `${place}º` : '¡Meta!'; h.ftime.textContent = fmtTime(time); }
+  if (h) { h.fplace.textContent = nPlayers > 1 ? `${place}º` : '¡Meta!'; h.ftime.textContent = fmtTime(time); flash(pid, 'gold'); }
 });
 game.on('shieldBreak', ({ pid }) => { sfx.shieldBreak(); toast(pid, '¡El escudo te salvó!', 'good'); });
 game.on('crash', ({ pid, lives }) => {
@@ -618,6 +645,7 @@ function frame(now) {
   const lead = game.players.reduce((a, p) => (p.speed > a.speed ? p : a), game.players[0]);
   sfx.ambient(lead.speed, ctls[game.players.indexOf(lead)]?.steer || 0, lead.grounded, game.state === 'play');
   if (screen === 'play' || screen === 'countdown' || screen === 'pause') updateHud(ctls);
+  if (screen === 'play' && nPlayers > 1) checkOvertake(now);
 }
 requestAnimationFrame(frame);
 

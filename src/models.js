@@ -118,11 +118,11 @@ export function makeFinish(width) {
   x.fillStyle = '#fff'; x.font = '900 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('META', 256, 34);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const banner = new THREE.Mesh(new THREE.BoxGeometry(width, 1.4, 0.15), [0, 0, 0, 0, 1, 1].map(k => k ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshLambertMaterial({ color: 0xff6a2b })));
-  banner.position.y = 5.2;
+  banner.position.y = 7.4;   // por encima de la cámara: no tapa la vista al pasar
   const poleM = new THREE.MeshLambertMaterial({ color: 0xff6a2b });
   for (const sx of [-1, 1]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 6, 10), poleM);
-    pole.position.set(sx * width / 2, 3, 0);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 8.2, 10), poleM);
+    pole.position.set(sx * width / 2, 4.1, 0);
     g.add(pole);
   }
   const ct = document.createElement('canvas'); ct.width = 256; ct.height = 16;
@@ -134,6 +134,24 @@ export function makeFinish(width) {
   g.add(banner, line);
   return g;
 }
+
+// Turbo: placa con flechas luminosas sobre la nieve (las flechas avanzan moviendo la textura)
+export const BOOST = { W: 3.2, L: 6 };
+export const boostTex = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 64, 0);
+  g.addColorStop(0, '#0b4fd6'); g.addColorStop(0.5, '#1fa8ff'); g.addColorStop(1, '#0b4fd6');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 128);
+  x.fillStyle = '#ffd23a'; x.fillRect(0, 0, 5, 128); x.fillRect(59, 0, 5, 128);
+  x.strokeStyle = '#fff'; x.lineWidth = 11; x.lineJoin = x.lineCap = 'round';
+  for (const y0 of [18, 82]) { x.beginPath(); x.moveTo(12, y0 + 34); x.lineTo(32, y0 + 8); x.lineTo(52, y0 + 34); x.stroke(); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 2); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+})();
+export const boostGeo = new THREE.PlaneGeometry(BOOST.W, BOOST.L).rotateX(-Math.PI / 2).translate(0, 0.04, 0);
+export const boostMat = new THREE.MeshBasicMaterial({ map: boostTex, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
 
 // Poste naranja del borde de la pista
 geos.pole = merge([
@@ -228,8 +246,8 @@ export const SKIN = [
 export function makeSkier(skinIndex = 0) {
   const S = SKIN[skinIndex] || SKIN[0];
   // Cada articulación es UNA pieza con colores por vértice: ~20 llamadas de dibujo por esquiador en vez de ~45
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04, flatShading: true });
-  const visorMat = new THREE.MeshStandardMaterial({ color: S.visor, metalness: 0.9, roughness: 0.15 });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const visorMat = new THREE.MeshPhongMaterial({ color: S.visor, shininess: 90, specular: 0xffffff });
   const piece = (parts, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(merge(parts), mat); m.position.set(x, y, z); m.castShadow = true; return m; };
   const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   const DARK = 0x15181f, WHITE = 0xffffff, SKINC = 0xf1c09a;

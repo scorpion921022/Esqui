@@ -95,7 +95,9 @@ h3 { margin: 18px 0 8px; font-size: 16px; text-transform: uppercase; letter-spac
 .pip { pointer-events: auto; position: absolute; right: 10px; bottom: max(14px, env(safe-area-inset-bottom)); width: clamp(120px, 20vw, 220px); aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; border: 3px solid rgba(255, 255, 255, 0.9); background: #000; box-shadow: 0 6px 20px rgba(15, 35, 64, 0.3); cursor: pointer; }
 
 /* ------------------------------------------------ cuenta atrás y final */
-.count { position: fixed; inset: 0; display: grid; place-items: center; font-size: clamp(90px, 22vw, 200px); font-weight: 900; color: #fff; text-shadow: 0 6px 30px rgba(15, 35, 64, 0.5); pointer-events: none; animation: pop 0.7s ease-out; }
+.count { position: fixed; inset: 0; display: grid; place-items: center; font-size: clamp(90px, 22vw, 200px); font-weight: 900; color: #fff; -webkit-text-stroke: 4px rgba(15, 35, 64, 0.35); text-shadow: 0 6px 30px rgba(15, 35, 64, 0.5), 0 0 60px rgba(79, 143, 224, 0.7); pointer-events: none; animation: pop 0.7s ease-out; }
+.count.go { color: #ffd23a; font-size: clamp(110px, 26vw, 240px); text-shadow: 0 6px 30px rgba(15, 35, 64, 0.5), 0 0 80px rgba(255, 106, 43, 0.9); animation: goPop 0.7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes goPop { from { transform: scale(0.3) rotate(-8deg); opacity: 0; } 40% { opacity: 1; } to { transform: scale(1) rotate(0); } }
 @keyframes pop { from { transform: scale(1.6); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1); } }
 .new-best { background: var(--gold); color: var(--ink); font-weight: 900; text-align: center; padding: 8px; border-radius: 10px; margin-bottom: 10px; animation: pop 0.6s; }
 .final { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; }
@@ -160,15 +162,16 @@ h3 { margin: 18px 0 8px; font-size: 16px; text-transform: uppercase; letter-spac
 .pw { display: flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.88); border-radius: 22px; padding: 3px 10px 3px 3px; box-shadow: 0 4px 12px rgba(15, 35, 64, 0.2); animation: pop 0.4s; }
 .pw img { width: 34px; height: 34px; display: block; }
 .pw span { display: block; width: 80px; height: 8px; border-radius: 4px; background: #dfe8f4; overflow: hidden; }
-.pw i { display: block; height: 100%; background: var(--c); }
+.pw i { display: block; height: 100%; background: var(--c); transform-origin: left; }
 .pw.ending { animation: blink 0.3s infinite alternate; }
 @keyframes blink { to { opacity: 0.45; } }
 
-.speedlines { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.3s;
+.speedlines { position: absolute; inset: 0; opacity: 0; pointer-events: none; display: none; will-change: transform;
   background: repeating-conic-gradient(from 0deg at 50% 45%, rgba(255, 255, 255, 0) 0deg 4deg, rgba(255, 255, 255, 0.55) 4.3deg 4.7deg, rgba(255, 255, 255, 0) 5deg 9deg);
   -webkit-mask-image: radial-gradient(ellipse at 50% 45%, transparent 38%, #000 80%);
   mask-image: radial-gradient(ellipse at 50% 45%, transparent 38%, #000 80%);
-  animation: lines 0.25s linear infinite; }
+  }
+.speedlines.on { display: block; animation: lines 0.25s linear infinite; }
 @keyframes lines { to { transform: scale(1.06); } }
 .toast.power { color: #fff; font-size: clamp(30px, 6vw, 52px); }
 .view.duo .toast { font-size: clamp(22px, 4vw, 36px); }
@@ -249,3 +252,22 @@ h3 { margin: 18px 0 8px; font-size: 16px; text-transform: uppercase; letter-spac
 .res .rec { display: inline-block; margin-top: 4px; padding: 3px 8px; border-radius: 8px; background: var(--gold); font-size: 12px; font-weight: 900; }
 .top li small { color: var(--ink-2); font-weight: 600; }
 @media (max-width: 760px) { .tracks { grid-template-columns: 1fr 1fr; } .racebox { top: 6px; } .rtime { font-size: 18px; } .rplace { font-size: 17px; } }
+
+/* el marcador se recalcula solo dentro de su caja */
+.lean-track, .rtrack, .stat, .racebox { contain: layout; }
+
+/* ------------------------------------------------ v4: primer impacto */
+.chip { display: inline-block; margin-bottom: 10px; padding: 6px 12px; border-radius: 20px; background: #0f2340; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 0.02em; }
+h1.hero { font-size: clamp(56px, 11vw, 92px); background: linear-gradient(100deg, #0f2340 0%, #2b6ef2 30%, #18b3a6 45%, #ffffff 50%, #18b3a6 55%, #2b6ef2 70%, #0f2340 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 4.5s ease-in-out infinite; }
+h1.hero span { -webkit-text-fill-color: var(--accent); }
+@keyframes shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+body[data-screen="menu"] #menu .panel { animation: slideIn 0.7s cubic-bezier(.2, .9, .3, 1.15) both; }
+@keyframes slideIn { from { transform: translateX(-60px); opacity: 0; } to { transform: none; opacity: 1; } }
+#btnCam1 { animation: glow 1.8s ease-in-out infinite; }
+@keyframes glow { 50% { box-shadow: 0 6px 0 #c94b17, 0 0 0 6px rgba(255, 106, 43, 0.25); } }
+/* destellos en la vista de un jugador */
+.flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.flash.boost { background: radial-gradient(ellipse at 50% 60%, rgba(127, 240, 255, 0) 30%, rgba(127, 240, 255, 0.55) 100%); animation: flashOut 0.6s ease-out; }
+.flash.gold { background: radial-gradient(ellipse at 50% 50%, rgba(255, 210, 58, 0.15) 20%, rgba(255, 210, 58, 0.6) 100%); animation: flashOut 1s ease-out; }
+@keyframes flashOut { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { h1.hero, #btnCam1, body[data-screen="menu"] #menu .panel { animation: none; } }

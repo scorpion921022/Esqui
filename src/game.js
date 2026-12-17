@@ -2,9 +2,10 @@
 // Coordenadas: cada cosa tiene "s" = metros recorridos pista abajo (z = -s). En cada vista se
 // desplaza el grupo de la pista para que el jugador de esa vista quede en z = 0.
 import * as THREE from 'three';
-import { geos, flatMat, gateGeo, part, merge, coinMerged, coinInstMat, makeFinish, makeSkier, makePowerUp, makeShieldBubble, RAMP, POWER } from './models.js';
+import { geos, flatMat, gateGeo, part, merge, coinMerged, coinInstMat, makeFinish, makeSkier, makePowerUp, makeShieldBubble, RAMP, POWER, BOOST, boostGeo, boostMat, boostTex } from './models.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const isRunning = st => st === 'play' || st === 'idle';
 const lerp = (a, b, t) => a + (b - a) * t;
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -49,15 +50,16 @@ export class Game {
     this.canvas = canvas;
     this.quality = quality;
     const mobile = matchMedia('(pointer: coarse)').matches;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
-    this.maxRatio = Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.5);
-    this.ratio = this.maxRatio;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance', stencil: false });
+    this.mobile = mobile;
+    this.setRatioLimits();
+    this.ratio = this.startRatio;
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = false;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xdde9f7, 65, 225);
@@ -107,11 +109,26 @@ export class Game {
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
   emit(ev, data) { for (const fn of this.listeners[ev] || []) fn(data); }
 
-  setQuality(q) { this.quality = q; this.applyShadows(); }
+  setQuality(q) {
+    this.quality = q;
+    this.slow = false;
+    this.flakePts.visible = true;
+    this.setRatioLimits();
+    this.ratio = this.startRatio;
+    if (this.w) { this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(this.w, this.h, false); }
+    this.applyShadows();
+  }
+
+  // Resolución: en "ligeros" nunca más de 1 píxel por píxel CSS (lo que más cuesta a la tarjeta gráfica)
+  setRatioLimits() {
+    const dpr = devicePixelRatio || 1;
+    this.maxRatio = this.quality === 'high' ? Math.min(dpr, this.mobile ? 1.25 : 1.5) : Math.min(dpr, 1);
+    this.startRatio = Math.min(this.maxRatio, this.quality === 'high' ? 1.25 : 1);
+  }
 
   // Sombras reales solo con 1 jugador y gráficos altos (con 2 habría que calcularlas dos veces por cuadro)
   applyShadows() {
-    const on = this.quality === 'high' && this.players.length === 1;
+    const on = this.quality === 'high' && this.players.length === 1 && !this.slow;
     if (this.renderer.shadowMap.enabled !== on) {
       this.renderer.shadowMap.enabled = on;
       this.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => (m.needsUpdate = true)); });
@@ -121,13 +138,15 @@ export class Game {
 
   // Resolución adaptable: si el equipo no llega a ~45 fps se baja; si va sobrado se sube.
   adapt(dt) {
-    this.ft = this.ft ? this.ft * 0.93 + dt * 1000 * 0.07 : 16;
+    this.ft = this.ft ? this.ft * 0.9 + dt * 1000 * 0.1 : 16;
     this.adaptT = (this.adaptT || 0) + dt;
-    if (this.adaptT < 1.2) return;
+    if (this.adaptT < 0.8) return;
     this.adaptT = 0;
     let r = this.ratio;
-    if (this.ft > 22 && r > 0.6) r = Math.max(0.6, r - 0.15);
+    if (this.ft > 20 && r > 0.55) r = Math.max(0.55, r - (this.ft > 30 ? 0.2 : 0.1));
     else if (this.ft < 14.5 && r < this.maxRatio) r = Math.min(this.maxRatio, r + 0.1);
+    // si aun así va lento, quitar sombras y copos
+    if (!this.slow && r <= 0.55 && this.ft > 24) { this.slow = true; this.flakePts.visible = false; this.applyShadows(); }
     if (r !== this.ratio) { this.ratio = r; this.renderer.setPixelRatio(r); this.renderer.setSize(this.w, this.h, false); }
   }
 
@@ -241,7 +260,7 @@ export class Game {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(9, 44);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     this.groundTex = tex;
     const geo = new THREE.PlaneGeometry(90, 440, 90, 1);
     const pos = geo.attributes.position;
@@ -376,7 +395,7 @@ export class Game {
       crashT: 0, invuln: 0, jumpBuf: 0, air: 0, tumble: 0, lives: MAX_LIVES, alive: true, coins: 0, points: 0,
       combo: 1, gates: 0, maxSpeed: 0, camX: 0, steerVis: 0, tuckVis: 0, shake: 0,
       power: { magnet: 0, rocket: 0, shield: 0, x2: 0, jump: 0 },
-      finished: false, finishTime: null, place: 0,
+      finished: false, finishTime: null, place: 0, boost: 0, spin: 0, trick: false, nearMiss: 0,
     }));
     this.raceTime = 0;
     this.finishedCount = 0;
@@ -387,6 +406,7 @@ export class Game {
     this.overT = 0;
     this.overSent = false;
     this.nextPowerAt = 170;
+    this.introT = 0;
   }
 
   get lead() { let d = 0; for (const p of this.players) d = Math.max(d, p.dist); return d; }
@@ -422,8 +442,11 @@ export class Game {
         mesh = new THREE.Mesh(gateGeo(3.2, type === 'gateR' ? 0xe23a3a : 0x2b6ef2), flatMat);
       } else if (type.startsWith('pw_')) {
         mesh = makePowerUp(type.slice(3));
+      } else if (type === 'boost') {
+        mesh = new THREE.Mesh(boostGeo, boostMat);
+        mesh.renderOrder = 2;
       } else mesh = new THREE.Mesh(geos[type], flatMat);
-      mesh.traverse(o => { if (o.isMesh && !type.startsWith('pw_')) o.castShadow = OBST[type] !== undefined || type === 'ramp' || type.startsWith('gate'); });
+      mesh.traverse(o => { if (o.isMesh && !type.startsWith('pw_') && type !== 'boost') o.castShadow = OBST[type] !== undefined || type === 'ramp' || type.startsWith('gate'); });
       this.track.add(mesh);
     }
     mesh.visible = true;
@@ -463,6 +486,16 @@ export class Game {
     const T = this.trackDef;
     const d = T ? clamp(T.diff * (0.55 + 0.45 * s / T.len), 0, 1) : clamp(s / 2600, 0, 1);
     const early = s < 140 && this.state !== 'idle';
+    if (s >= this.nextPowerAt && this.state !== 'idle' && T) {
+      // carrera: solo escudos, siempre dos (uno a cada lado) para que los dos puedan coger uno
+      this.nextPowerAt = s + this.rr(230, 340);
+      const x = this.pk([3.5, 5.25, 7]);
+      for (const sx of [-1, 1]) {
+        for (let k = 1; k <= 3; k++) this.spawn('coin', sx * x, s - k * 3);
+        this.spawn('pw_shield', sx * x, s);
+      }
+      return 24;
+    }
     if (s >= this.nextPowerAt && this.state !== 'idle') {
       this.nextPowerAt = s + this.rr(260, 420);
       let r = this.rng(), type = 'magnet';
@@ -475,7 +508,7 @@ export class Game {
     const r = this.rng();
     const weights = [
       ['trees', 0.30], ['rocks', 0.15], ['log', s > 150 ? 0.10 : 0.02], ['coins', 0.20],
-      ['gate', 0.12], ['ramp', s > 250 ? 0.07 : 0.0], ['mix', 0.06 + d * 0.12],
+      ['gate', 0.12], ['ramp', s > 250 ? 0.07 : 0.0], ['mix', 0.06 + d * 0.12], ['boost', s > 100 ? 0.09 : 0],
     ];
     const total = weights.reduce((a, w) => a + w[1], 0);
     let acc = 0, kind = 'coins';
@@ -530,6 +563,20 @@ export class Game {
           this.spawn('coin', x, s + ds, { y: 1.2 + RAMP.H + 12 * tt - 0.5 * GRAVITY * tt * tt + 1 });
         }
         return 44 + lerp(14, 6, d);
+      }
+      case 'boost': {
+        // turbo: en carrera, dos placas iguales (una por lado) para que sea justo
+        if (T) {
+          const x = this.pk([3.5, 5.25, 7]);
+          this.spawn('boost', -x, s); this.spawn('boost', x, s);
+          for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) this.spawn('coin', sx * x, s + 5 + k * 3.4);
+        } else {
+          const x = this.rr(-8, 8);
+          this.spawn('boost', x, s);
+          for (let k = 0; k < 5; k++) this.spawn('coin', x, s + 5 + k * 3.4);
+          if (d > 0.25) this.spawn(this.pk(['tree', 'rock']), clamp(x + (x > 0 ? -1 : 1) * this.rr(4, 6), -11.5, 11.5), s + 22);
+        }
+        return 40 + lerp(10, 4, d);
       }
       default: { // obstáculos bajos y altos juntos
         const free = blockLanes(2 + Math.floor(d * 2), ['tree', 'rock', 'snowman', 'rock']);
@@ -604,6 +651,8 @@ export class Game {
     const lead = this.lead;
     const race = this.mode === 'race';
     if (st === 'play' && race) this.raceTime += dt;
+    if (st === 'countdown') this.introT += dt; else if (st === 'play') this.introT = 9;
+    boostTex.offset.y = (boostTex.offset.y - dt * 2.2) % 1;
 
     for (const p of this.players) {
       let ctl = st === 'idle' ? this.autopilot(p) : (ctls[p.id] || {});
@@ -621,6 +670,7 @@ export class Game {
         if (p.crashT <= 0) { p.tumble = 0; if (p.alive) { p.speed = Math.max(p.speed, 9); p.invuln = 2; } else p.crashT = 0.0001; }
       }
       p.invuln = Math.max(0, p.invuln - dt);
+      p.boost = Math.max(0, p.boost - dt);
 
       // potenciadores: tiempo restante
       if (st === 'play') {
@@ -637,9 +687,10 @@ export class Game {
         const base = 17 + Math.min(18, p.dist / 110);
         let target = st === 'over' || p.crashT > 0 ? 0 : base * (1 + 0.45 * tuck) - Math.abs(steer) * 4;
         if (rocket) target = base * 1.5 + 8;
+        if (p.boost > 0) target = Math.max(target, base * 1.45 + 6);
         if (n > 1 && lead - p.dist > 25 && !race) target *= 1.1;   // el que va detrás recupera un poco
         if (p.finished) target = Math.min(target, 8);               // pasada la meta, frena
-        const rate = target > p.speed ? 4 + tuck * 3 + (rocket ? 10 : 0) : 7;
+        const rate = target > p.speed ? 4 + tuck * 3 + (rocket ? 10 : 0) + (p.boost > 0 ? 14 : 0) : 7;
         p.speed += clamp(target - p.speed, -rate * dt, rate * dt);
       } else if (!p.alive) p.speed = Math.max(0, p.speed - 20 * dt);
       p.maxSpeed = Math.max(p.maxSpeed, p.speed);
@@ -672,6 +723,7 @@ export class Game {
         p.place = ++this.finishedCount;
         if (this.firstFinishT == null) this.firstFinishT = this.raceTime;
         this.emit('finish', { pid: p.id, time: p.finishTime, place: p.place });
+        for (const c of [0xff6a2b, 0xffc928, 0x2fbf71, 0x2b6ef2, 0xff5aa5, 0xffffff]) this.emitSpray(p.x, 2, p.dist + 9, 12, { spread: 2.4, up: 6, vs: p.speed * 0.6, color: c });
       }
 
       // salto
@@ -697,9 +749,16 @@ export class Game {
           p.y = p.rampH; p.vy = 0; p.grounded = true;
           this.emitSpray(p.x, 0.1, p.dist, 18, { spread: 1.2, vs: p.speed * 0.6 });
           this.emit('land', { pid: p.id });
+          if (p.trick) {
+            p.trick = false;
+            if (p.spin > Math.PI * 1.7 && st === 'play') { this.gain(p, 75); this.emit('trick', { pid: p.id }); this.emitSpray(p.x, 0.4, p.dist, 26, { spread: 1.4, up: 4, vs: p.speed * 0.6, color: 0x9be8ff }); }
+            p.spin = 0;
+          }
         }
       }
       p.air = p.grounded ? Math.max(0, p.air - dt * 5) : Math.min(1, p.air + dt * 4);
+      // giro de 360° al salir de una rampa
+      if (p.trick && !p.grounded) p.spin = Math.min(Math.PI * 2, p.spin + dt * Math.PI * 2 / 0.85);
 
       // nieve al cantear y huellas
       if (p.grounded && p.speed > 5 && Math.random() < Math.abs(steer) * 1.2 + tuck * 0.3)
@@ -779,6 +838,15 @@ export class Game {
             p.combo = Math.min(10, p.combo + 1);
           } else if (!rocket) { p.combo = 1; this.emit('gateMiss', { pid: p.id }); }
         }
+      } else if (e.type === 'boost') {
+        if (!e.used?.[p.id] && Math.abs(rel) < BOOST.L / 2 && Math.abs(e.x - p.x) < BOOST.W / 2 + 0.2 && p.y < 0.6 && isRunning(st) && p.alive) {
+          (e.used ||= [])[p.id] = true;
+          p.boost = 1.8;
+          p.speed += 6;
+          p.shake = Math.max(p.shake, 0.15);
+          this.emitSpray(p.x, 0.2, p.dist, 20, { spread: 0.8, up: 2, vs: p.speed * 0.9, color: 0x7ff0ff });
+          if (st === 'play') this.emit('boost', { pid: p.id });
+        }
       } else if (e.type === 'ramp') {
         const onX = Math.abs(p.x - e.x) < RAMP.W / 2;
         if (onX && rel <= RAMP.L / 2 && rel >= -RAMP.L / 2 && !rocket) {
@@ -788,6 +856,7 @@ export class Game {
           e.onRamp[p.id] = false;
           if (!rocket && (p.grounded || p.y > 0.3)) {
             p.vy = 12 + p.speed * 0.05; p.grounded = false; p.y = Math.max(p.y, RAMP.H);
+            p.trick = true; p.spin = 0;
             if (playing) { this.gain(p, 25); this.emit('ramp', { pid: p.id }); }
           }
         } else if (!onX) e.onRamp[p.id] = false;
@@ -799,6 +868,10 @@ export class Game {
           if (o.low && p.y > o.h * 0.75) {
             if (!e.cleared?.[p.id]) { (e.cleared ||= [])[p.id] = true; this.gain(p, 10); this.emit('clear', { pid: p.id }); }
           } else if (p.invuln <= 0) { (e.hitBy ||= [])[p.id] = true; this.crash(p, e); }
+        } else if (e.s > p.prevDist && e.s <= p.dist && !(e.near ||= [])[p.id] && p.y < 0.5 && p.invuln <= 0) {
+          // pasar rozando un obstáculo
+          const gap = o.hw ? Math.abs(e.x - p.x) - o.hw : Math.abs(e.x - p.x) - o.r * e.mesh.scale.x;
+          if (gap < 0.75) { e.near[p.id] = true; this.gain(p, 15); this.emit('nearMiss', { pid: p.id }); }
         }
       }
     }
@@ -845,6 +918,7 @@ export class Game {
     s.root.rotation.z = -p.steerVis * 0.42;
     s.root.rotation.y = -p.steerVis * 0.3 - p.vx * 0.01;
     s.body.rotation.x = p.crashT > 0 ? -p.tumble : 0;
+    s.body.rotation.y = p.spin;
     s.body.position.y = p.crashT > 0 ? Math.abs(Math.sin(p.tumble)) * 0.6 : 0;
     if (!p.alive && p.crashT <= 0.001) { s.body.rotation.x = -Math.PI / 2; s.body.position.y = 0.2; }
     s.root.visible = !(p.invuln > 0 && Math.floor(p.invuln * 10) % 2 === 0);
@@ -857,16 +931,44 @@ export class Game {
   }
 
   updateCamera(p, dt) {
+    const cam = p.camera;
+    const V = this._cv ||= new THREE.Vector3(), T = this._ct ||= new THREE.Vector3(), W = this._cw ||= new THREE.Vector3();
+    // Menú: la cámara gira despacio alrededor del esquiador (plano de película)
+    if (this.state === 'idle') {
+      const a = this.time * 0.22 + 0.6;
+      const r = 6.2 + Math.sin(this.time * 0.17) * 1.2;
+      cam.position.set(p.x + Math.sin(a) * r, 1.7 + Math.sin(this.time * 0.29) * 0.7 + p.y, Math.cos(a) * r);
+      cam.lookAt(this.world.localToWorld(T.set(p.x, 1.0 + p.y, 0)));
+      const wide = p.camera.aspect > 1.15;
+      if (wide !== !!cam.view?.enabled) {
+        // en pantallas anchas el esquiador se ve a la derecha, al lado del menú
+        if (wide) cam.setViewOffset(1000, 1000 / cam.aspect, -230, 0, 1000, 1000 / cam.aspect); else cam.clearViewOffset();
+      }
+      if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
+      return;
+    }
+    if (cam.view?.enabled) cam.clearViewOffset();
     p.camX = lerp(p.camX, p.x * 0.75, Math.min(1, dt * 4));
     const sp = clamp(p.speed / 35, 0, 1.5);
-    const cam = p.camera;
     const yLift = p.power.rocket > 0 ? p.y * 0.7 : p.y * 0.35;
-    cam.position.set(p.camX, 4.3 + yLift + sp * 0.4, 8.6 + sp * 1.4);
-    const target = this.world.localToWorld(new THREE.Vector3(p.camX * 0.6 + p.x * 0.4, 1.1 + p.y * 0.5, -8));
-    cam.lookAt(target);
+    V.set(p.camX, 4.3 + yLift + sp * 0.4, 8.6 + sp * 1.4 - (p.boost > 0 ? 0.8 : 0));
+    T.set(p.camX * 0.6 + p.x * 0.4, 1.1 + p.y * 0.5, -8);
+    // Al empezar: la cámara baja desde delante del esquiador hasta su espalda
+    const k = clamp(this.introT / 2.1, 0, 1);
+    if (k < 1) {
+      const e = k * k * (3 - 2 * k);
+      // grúa: empieza alta y detrás, mostrando la pista que viene, y baja hasta la espalda
+      const side = this.players.length > 1 ? (p.id === 0 ? -1 : 1) : 1;
+      W.set(p.x + side * 3, 17, 24);
+      V.lerpVectors(W, V, e);
+      W.set(p.x, 0, -26);
+      T.lerpVectors(W, T, e);
+    }
+    cam.position.copy(V);
+    cam.lookAt(this.world.localToWorld(T));
     cam.rotateZ(-p.steerVis * 0.05);
-    const fov = (p.baseFov || 60) + sp * 10 + (p.power.rocket > 0 ? 6 : 0);
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, Math.min(1, dt * 3)); cam.updateProjectionMatrix(); }
+    const fov = (p.baseFov || 60) + sp * 10 + (p.power.rocket > 0 ? 6 : 0) + (p.boost > 0 ? 12 : 0);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = lerp(cam.fov, fov, Math.min(1, dt * (p.boost > 0 ? 6 : 3))); cam.updateProjectionMatrix(); }
     if (p.shake > 0) { p.shake = Math.max(0, p.shake - dt); cam.position.x += rand(-1, 1) * p.shake * 0.4; cam.position.y += rand(-1, 1) * p.shake * 0.4; }
   }
 

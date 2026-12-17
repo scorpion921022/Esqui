@@ -35,7 +35,8 @@ export class PoseTracker {
   // 1 o 2 personas delante de la cámara
   async setPeople(n) {
     this.numPoses = n;
-    if (this.landmarker) await this.landmarker.setOptions({ numPoses: n });
+    if (this.worker) this.worker.postMessage({ type: 'people', n });
+    else if (this.landmarker) await this.landmarker.setOptions({ numPoses: n });
   }
 
   async start(onStatus = () => {}) {
@@ -47,28 +48,64 @@ export class PoseTracker {
     this.video.srcObject = this.stream;
     await this.video.play();
 
-    if (!this.landmarker) {
+    if (!this.landmarker && !this.worker) {
       onStatus('Cargando el detector de movimiento (solo tarda la primera vez)…');
       const base = new URL('.', location.href).href;
-      const fileset = await FilesetResolver.forVisionTasks(base + 'vendor/mediapipe');
-      const options = delegate => ({
-        baseOptions: { modelAssetPath: base + 'models/pose_landmarker_lite.task', delegate },
-        runningMode: 'VIDEO',
-        numPoses: this.numPoses,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      });
-      try {
-        this.landmarker = await PoseLandmarker.createFromOptions(fileset, options('GPU'));
-        this.delegate = 'GPU';
-      } catch (e) {
-        console.warn('GPU no disponible para el detector, uso CPU:', e);
-        this.landmarker = await PoseLandmarker.createFromOptions(fileset, options('CPU'));
-        this.delegate = 'CPU';
-      }
+      // Primero en un hilo aparte (el juego no se frena); si el navegador no puede, en el principal.
+      try { await this.startWorker(base); }
+      catch (e) { console.warn('Detector en hilo aparte no disponible, uso el principal:', e); this.pending?.terminate(); this.worker = null; await this.startMain(base); }
     }
     onStatus('');
+  }
+
+  startWorker(base) {
+    return new Promise((resolve, reject) => {
+      if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') return reject(new Error('sin Worker'));
+      const w = this.pending = new Worker(base + 'dist/pose-worker.js');   // this.worker solo cuando ya está listo
+      const timer = setTimeout(() => reject(new Error('el detector no respondió')), 45000);
+      w.onerror = e => { clearTimeout(timer); reject(new Error(e.message || 'error en el hilo del detector')); };
+      w.onmessage = ({ data: m }) => {
+        if (m.type === 'ready') { clearTimeout(timer); this.worker = w; this.delegate = m.delegate + ' · hilo aparte'; w.onmessage = ev => this.onResult(ev.data); resolve(); }
+        else if (m.type === 'error') { clearTimeout(timer); reject(new Error(m.message)); }
+      };
+      w.postMessage({ type: 'init', base, numPoses: this.numPoses });
+    });
+  }
+
+  async startMain(base) {
+    const fileset = await FilesetResolver.forVisionTasks(base + 'vendor/mediapipe');
+    const options = delegate => ({
+      baseOptions: { modelAssetPath: base + 'models/pose_landmarker_lite.task', delegate },
+      runningMode: 'VIDEO',
+      numPoses: this.numPoses,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    try {
+      this.landmarker = await PoseLandmarker.createFromOptions(fileset, options('GPU'));
+      this.delegate = 'GPU';
+    } catch (e) {
+      console.warn('GPU no disponible para el detector, uso CPU:', e);
+      this.landmarker = await PoseLandmarker.createFromOptions(fileset, options('CPU'));
+      this.delegate = 'CPU';
+    }
+  }
+
+  onResult(m) {
+    if (m.type !== 'result') return;
+    this.busy = false;
+    this.detectMs = this.detectMs ? this.detectMs * 0.9 + m.ms * 0.1 : m.ms;
+    this.people = m.people;
+    this.landmarks = this.people[0] || null;
+    this.fresh = true;
+    this.count();
+  }
+
+  count() {
+    const now = performance.now();
+    this._count++;
+    if (now - this._countT > 1000) { this.fps = this._count * 1000 / (now - this._countT); this._count = 0; this._countT = now; }
   }
 
   stop() {
@@ -76,13 +113,29 @@ export class PoseTracker {
     this.stream = null;
     this.landmarks = null;
     this.people = [];
+    this.busy = false;
+    this.fresh = false;
   }
 
-  get running() { return !!(this.stream && this.landmarker); }
+  get running() { return !!(this.stream && (this.landmarker || this.worker)); }
 
   // Llamar en cada cuadro del juego; devuelve true si hubo una detección nueva.
   tick(now) {
     if (!this.running || this.video.readyState < 2) return false;
+    if (this.worker) {
+      // el hilo aparte analiza una imagen cada vez; en cuanto termina, se le manda la siguiente (~30/s)
+      if (!this.busy && now - this.lastRun >= 1000 / 30 && this.video.currentTime !== this.lastVideoTime) {
+        this.busy = true;
+        this.lastVideoTime = this.video.currentTime;
+        this.lastRun = now;
+        const vw = this.video.videoWidth || 640, vh = this.video.videoHeight || 480, k = Math.min(1, 480 / vw);
+        createImageBitmap(this.video, { resizeWidth: Math.round(vw * k), resizeHeight: Math.round(vh * k), resizeQuality: 'low' })
+          .then(bitmap => this.worker.postMessage({ type: 'frame', bitmap, ts: performance.now() }, [bitmap]))
+          .catch(() => { this.busy = false; });
+      }
+      if (this.fresh) { this.fresh = false; return true; }
+      return false;
+    }
     if (now - this.lastRun < this.interval) return false;
     if (this.video.currentTime === this.lastVideoTime) return false;
     this.lastVideoTime = this.video.currentTime;
@@ -96,8 +149,7 @@ export class PoseTracker {
     this.interval = this.detectMs > 30 ? 1000 / 12 : this.detectMs > 18 ? 1000 / 18 : 1000 / 24;
     this.people = res.landmarks || [];
     this.landmarks = this.people[0] || null;
-    this._count++;
-    if (now - this._countT > 1000) { this.fps = this._count * 1000 / (now - this._countT); this._count = 0; this._countT = now; }
+    this.count();
     return true;
   }
 

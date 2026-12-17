@@ -21,6 +21,7 @@
 <template id="viewTpl">
   <div class="view">
     <div class="speedlines"></div>
+    <div class="flash"></div>
     <div class="hud-top">
       <div class="tag"></div>
       <div class="stat big"><b data-k="score">0</b><small>puntos</small></div>
@@ -55,8 +56,9 @@
 <!-- Menú -->
 <section id="menu" class="screen">
   <div class="panel">
-    <h1>Esquí <span>inclina el cuerpo</span></h1>
-    <p class="lead">Baja la montaña moviéndote delante de la cámara: <b>inclínate</b> para girar, <b>agáchate</b> para ir más rápido y <b>salta</b> para pasar troncos y rocas. Recoge <b>potenciadores</b> por el camino.</p>
+    <div class="chip">📷 Se juega con todo el cuerpo · sin mando</div>
+    <h1 class="hero">Esquí<span>inclina el cuerpo</span></h1>
+    <p class="lead"><b>Inclínate</b> para girar, <b>agáchate</b> para volar pista abajo y <b>salta</b> troncos y rocas. Pisa los <b>turbos</b>, gira en el aire en las rampas y reta a un amigo a una <b>carrera hasta la meta</b>.</p>
     <div class="names">
       <label class="name p1">Jugador 1 <input id="name1" maxlength="16" placeholder="Esquiador 1" autocomplete="off"></label>
       <label class="name p2">Jugador 2 <input id="name2" maxlength="16" placeholder="Esquiador 2" autocomplete="off"></label>
@@ -90,7 +92,7 @@
     <h2>2 jugadores: ¿a qué jugamos?</h2>
     <div class="mode-race">
       <h3>🏁 Carrera a la meta</h3>
-      <p class="lead">Sin vidas: caerse solo hace perder tiempo. Gana quien llega primero. Cada pista es siempre igual, para batir los récords.</p>
+      <p class="lead">Sin vidas: caerse solo hace perder tiempo. Gana quien llega primero. Sin cohetes ni ventajas: solo <b>escudos</b> y <b>turbos</b>, siempre de dos en dos para que sea parejo. Cada pista es siempre igual, para batir los récords.</p>
       <div id="trackList" class="tracks"></div>
     </div>
     <div class="mode-surv">
@@ -182,7 +184,7 @@
     <div class="power-help" id="powerHelp"></div>
     <h3>Dos jugadores</h3>
     <ul class="tips">
-      <li><b>Carrera a la meta</b>: 4 pistas (Verde 800 m, Azul 1500 m, Roja 2500 m y Negra 4000 m). Sin vidas: caerse solo hace perder tiempo. Se guardan los mejores tiempos de cada pista.</li>
+      <li><b>Carrera a la meta</b>: 4 pistas (Verde 800 m, Azul 1500 m, Roja 2500 m y Negra 4000 m). Sin vidas: caerse solo hace perder tiempo. Solo hay escudos y turbos, siempre por parejas (uno para cada uno). Se guardan los mejores tiempos de cada pista.</li>
       <li><b>Supervivencia</b>: pista sin fin y 3 vidas cada uno; gana quien haga más puntos.</li>
       <li><b>Con la cámara</b>: los dos delante de la misma cámara, a unos 3 metros y separados. Quien se ve a la <b>izquierda</b> de la pantalla es el jugador 1 (turquesa); a la <b>derecha</b>, el jugador 2 (morado).</li>
       <li><b>Con teclado</b>: jugador 1 con <b>W A S D</b>, jugador 2 con las <b>flechas</b>.</li>
@@ -190,6 +192,8 @@
     </ul>
     <h3>Consejos</h3>
     <ul class="tips">
+      <li>Pisa las placas de <b>flechas azules</b>: son <b>turbos</b> y te lanzan pista abajo.</li>
+      <li>Al salir de una <b>rampa</b> el esquiador gira 360° en el aire: aterriza bien y ganas puntos extra. Pasar rozando un obstáculo también suma.</li>
       <li>Esquiva <b>árboles</b> y <b>muñecos de nieve</b>; <b>rocas</b> y <b>troncos</b> se pueden saltar.</li>
       <li>Pasa entre las <b>banderas</b>: cada puerta seguida sube la racha (×2, ×3…). Las <b>rampas</b> te lanzan por los aires.</li>
       <li>La música se acelera cuanto más lejos llegas. Si sales del encuadre, el juego se pausa solo.</li>

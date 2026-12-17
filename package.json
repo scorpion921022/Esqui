@@ -5,7 +5,7 @@
   "type": "module",
   "main": "server/server.js",
   "scripts": {
-    "build": "node tools/vendor.mjs && esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --minify",
+    "build": "node tools/vendor.mjs && esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --minify && esbuild src/pose-worker.js --bundle --format=iife --outfile=dist/pose-worker.js --minify",
     "dev": "esbuild src/main.js --bundle --format=iife --outfile=dist/game.js --watch",
     "start": "node server/server.js",
     "test": "node --test test/*.test.js"
@@ -16,5 +16,7 @@
     "esbuild": "^0.28.2",
     "three": "^0.170.0"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

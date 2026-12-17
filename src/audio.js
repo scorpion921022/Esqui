@@ -74,5 +74,10 @@ export class Sfx {
   powerEnd() { this.tone(600, 0.25, 'triangle', 0.1, -300); }
   levelUp() { [0, 7, 12].forEach((s, i) => this.tone(523 * Math.pow(2, s / 12), 0.2, 'triangle', 0.08, 0, i * 0.08)); }
   fanfare() { [0, 4, 7, 12, 7, 12].forEach((s, i) => this.tone(523 * Math.pow(2, s / 12), i === 5 ? 0.6 : 0.16, 'square', 0.09, 0, i * 0.11)); }
+  boost() { this.burst(0.7, 1400, 0.35, 'bandpass'); this.tone(300, 0.6, 'sawtooth', 0.07, 900); }
+  whoosh() { this.burst(0.22, 2200, 0.18, 'bandpass'); }
+  trick() { [0, 4, 7, 11, 14].forEach((s, i) => this.tone(659 * Math.pow(2, s / 12), 0.14, 'triangle', 0.1, 0, i * 0.05)); }
+  overtake() { this.tone(523, 0.12, 'square', 0.08); this.tone(784, 0.25, 'square', 0.08, 0, 0.1); }
+  go() { this.tone(880, 0.5, 'square', 0.12); this.tone(1320, 0.5, 'triangle', 0.1); this.burst(0.5, 1800, 0.25, 'bandpass'); }
   beep(hi) { this.tone(hi ? 880 : 440, hi ? 0.4 : 0.15, 'sine', 0.2); }
 }
